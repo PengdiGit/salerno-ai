@@ -1,7 +1,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createHash } from "node:crypto";
 
-const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-2.0-flash";
+// Match Discord bot / contribution pricing (gemini-2.0-flash was shut down 2026-06-01).
+const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-flash-latest";
 const GEMINI_FALLBACK_MODEL = Deno.env.get("GEMINI_FALLBACK_MODEL") ?? "gemini-flash-lite-latest";
 const ALLOWED_ORIGINS = (Deno.env.get("ALLOWED_ORIGINS") ?? "*").split(",").map((s) => s.trim());
 const RATE_MAX = Number(Deno.env.get("RATE_LIMIT_MAX") ?? 30);
@@ -223,7 +224,10 @@ Deno.serve(async (req) => {
   const attempts: { model: string; tools: Record<string, unknown>[] }[] = [];
   if (USE_WEB_SEARCH) attempts.push({ model: GEMINI_MODEL, tools: [...baseTools, { google_search: {} }] });
   attempts.push({ model: GEMINI_MODEL, tools: baseTools });
+  // If url_context / search tools fail, retry KB-only on the same models.
+  if (baseTools.length) attempts.push({ model: GEMINI_MODEL, tools: [] });
   attempts.push({ model: GEMINI_FALLBACK_MODEL, tools: baseTools });
+  if (baseTools.length) attempts.push({ model: GEMINI_FALLBACK_MODEL, tools: [] });
 
   let geminiRes: Response | null = null;
   for (const attempt of attempts) {
@@ -242,7 +246,7 @@ Deno.serve(async (req) => {
     );
     if (geminiRes.ok && geminiRes.body) break;
     console.error("gemini error", attempt.model, geminiRes.status, await geminiRes.text());
-    if (geminiRes.status !== 429 && geminiRes.status !== 503) break;
+    // Keep trying (404 retired models, tool errors, rate limits, etc.).
   }
 
   if (!geminiRes?.ok || !geminiRes.body) {
