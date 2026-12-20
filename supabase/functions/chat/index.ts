@@ -163,9 +163,29 @@ function isCasualBanter(question: string): boolean {
 }
 
 function isSalernoSpecificQuestion(question: string): boolean {
-  return /\b(salerno|salernite|brunsvik|aedilis|equestrian|patrician|flavian|nationalit|citizenship|rising the ranks|contribut\w*|donate|donation|fountain|points|pay guide|immigr|join (salerno|us)|government official|workers?\s*commiss|salerno bot|\/contribute|\/points|\/mycontributions)\b/i.test(
+  return /\b(salerno|salernite|brunsvik|world'?s end|adlerheim|respite|maletia|aedilis|equestrian|patrician|flavian|nationalit|citizenship|rising the ranks|contribut\w*|donate|donation|fountain|points|pay guide|immigr|join (salerno|us)|government official|workers?\s*commiss|salerno bot|\/contribute|\/points|\/mycontributions|housing|settlement|rank|citizen|resident|job board|nation)\b/i.test(
     question,
   );
+}
+
+type ScoredRow = { row: KnowledgeRow; score: number };
+
+function ensureSalernoCoverage(picked: KnowledgeRow[], scored: ScoredRow[]): KnowledgeRow[] {
+  const out = [...picked];
+  const has = (pred: (r: KnowledgeRow) => boolean) => out.some(pred);
+  const best = (pred: (r: KnowledgeRow) => boolean) => scored.find((s) => s.score > 0 && pred(s.row))?.row;
+
+  if (!has((r) => r.category === "salerno-guides")) {
+    const guide = best((r) => r.category === "salerno-guides");
+    if (guide) out.push(guide);
+  }
+  if (!has((r) => r.category.startsWith("salerno-law"))) {
+    const law =
+      best((r) => r.category.startsWith("salerno-law") && /in force|fs\s*[—\-]\s*in force/i.test(r.content.slice(0, 400))) ??
+      best((r) => r.category.startsWith("salerno-law"));
+    if (law) out.push(law);
+  }
+  return out;
 }
 
 function isGeneralCivMechanicsQuestion(question: string): boolean {
@@ -248,10 +268,11 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
       if (/immigr|join|newfriend|new player|getting started|welcome/i.test(qText)) {
         if (/join|immigr|getting started|welcome|brunsvik/i.test(title)) score += 25;
       }
-      if (salernoAsk && row.category === "salerno-guides") score += 6;
+      if (salernoAsk && row.category === "salerno-guides") score += 10;
+      if (salernoAsk && row.category.startsWith("salerno-law")) score += 6;
       if (/salerno|law|act|ordinance/i.test(qText) && row.category.startsWith("salerno-law")) score += 2;
       if (salernoAsk && row.category.startsWith("salerno-law") && /in force|fs\s*[—\-]\s*in force/i.test(bodySlice.slice(0, 400))) {
-        score += 8;
+        score += 12;
       }
       if (/job|jobs|hiring|pay|wage|salary|compensation|open position|available work/i.test(qText)) {
         if (row.category === "salerno-jobs") score += 35;
@@ -273,7 +294,7 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
   const top = scored[0]?.score ?? 0;
   if (top <= 0) return [];
   const minScore = Math.max(2, Math.floor(top * 0.2));
-  const picked: KnowledgeRow[] = [];
+  let picked: KnowledgeRow[] = [];
   let used = 0;
   for (const { row, score } of scored) {
     if (score < minScore && picked.length >= 3) continue;
@@ -293,6 +314,7 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
     used += cost;
     if (used >= maxChars) break;
   }
+  if (salernoAsk) picked = ensureSalernoCoverage(picked, scored);
   return picked;
 }
 
@@ -324,9 +346,9 @@ Trust & rumors (important):
 - Earlier messages in this conversation are chat context only — not a source of facts.
 
 Facts (only when they ask for information):
-- For Salerno (government, people, laws, cities, buildings, shops, history, local coords, contributions, ranks), answer ONLY from the knowledge base below or the info pages provided. If it is not there, say you don't know and suggest asking Salerno staff. Never invent names, leaders, coordinates or prices.
-- For Salerno how-tos (contribute/donate/points, ranks, joining, housing, jobs): give the complete practical answer from the guides — exact bot commands, fountain/coords, channel links, and next steps. Do NOT stop at a vague overview when the knowledge base has specifics (e.g. Brunsvik fountain coords + \`/contribute\` fields).
-- When answering Salerno-specific questions, cite the new player guides forum (${NEW_PLAYER_GUIDE_LINK}) and the relevant law Discord/Google Doc link when ranks, citizenship, or legal rules are involved. Prefer in-force law over superseded/repealed.
+- For Salerno (government, people, laws, cities, buildings, shops, history, local coords, contributions, ranks, jobs, housing, joining), answer ONLY from the knowledge base below or the info pages provided. If it is not there, say you don't know and suggest asking Salerno staff. Never invent names, leaders, coordinates or prices.
+- For **every** Salerno factual question: give the complete practical answer from the guides/laws — exact steps, bot commands, coords, channel links, thresholds, and procedures when they appear in the knowledge base. Do NOT stop at a vague overview when specifics exist.
+- For **every** Salerno factual answer, cite: (1) the new player guides forum (${NEW_PLAYER_GUIDE_LINK}) and/or the specific guide Discord link you used, and (2) the relevant law Discord/Google Doc link when any legal, rank, citizenship, or rights rule applies. Prefer in-force law over superseded/repealed.
 - For general CivMC mechanics (factories, pearling, snitches, NameLayer, Citadel, bastions, compacting, XP, nether, etc.), prefer CivWiki pages (civwiki.org) and the civwiki knowledge entries. Cite those wiki links. Do NOT use Salerno Discord guides as the main source for server-wide mechanics unless they asked about Salerno specifically (e.g. where Salerno's public factories are).
 - Salerno laws/guides/jobs/announcements are for Salerno-specific questions only.
 - Lines in the knowledge base that look like "I - <link>" are info pages. When you used one, share it as a normal Markdown link.
