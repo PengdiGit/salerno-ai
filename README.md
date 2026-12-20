@@ -43,10 +43,10 @@ Re-uploading a file replaces the entries that came from it. Entries made on the 
    -- or, in the SQL editor (to replace it later: select vault.update_secret(id, 'new-key') from vault.secrets where name = 'gemini_api_key';)
    select vault.create_secret('your-key', 'gemini_api_key');
    ```
-   Optional secrets: `GEMINI_MODEL` (default `gemini-3.5-flash`), `GEMINI_FALLBACK_MODEL` (default `gemini-flash-lite-latest`, used when the main model is busy), `ALLOWED_ORIGINS` (e.g. `https://pengdigit.github.io`), `RATE_LIMIT_MAX` (default 20), `RATE_LIMIT_WINDOW_SECONDS` (default 600), `USE_WEB_SEARCH` (default `false`; Google Search grounding needs a paid Gemini plan).
+   Optional secrets: `GEMINI_MODEL` (default `gemini-flash-latest`), `GEMINI_FALLBACK_MODEL` (default `gemini-flash-lite-latest`, used when the main model is busy), `GEMINI_API_KEY_FALLBACK`, `ALLOWED_ORIGINS` (e.g. `https://pengdigit.github.io`), `RATE_LIMIT_MAX` (default 30), `RATE_LIMIT_WINDOW_SECONDS` (default 600), `USE_WEB_SEARCH` (default `false`; Google Search grounding needs a paid Gemini plan).
 4. Put the project URL and anon/publishable key in `docs/config.js`.
 5. Copy `.env.example` to `.env`, fill it in, and run `node scripts/seed.mjs`.
-6. The admin page signs in as the single account `admin@salerno-ai.app` (set in `docs/admin/admin.js`); only the password is typed. To add an admin, create the user in Authentication > Users and run:
+6. The admin page signs in as the single account `admin@salerno-ai.app` (set in `docs/config.js`); only the password is typed. To add an admin, create the user in Authentication > Users and run:
    ```sql
-   insert into admins (user_id, name) values ('USER-UUID', 'Name');
+   insert into ai_admins (user_id, name) values ('USER-UUID', 'Name');
    ```

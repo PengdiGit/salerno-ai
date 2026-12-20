@@ -138,7 +138,7 @@ $("upload-btn").addEventListener("click", async () => {
 async function loadEntries() {
   const { data, error } = await sb
     .from("knowledge")
-    .select("id, category, title, content, source_file, updated_at")
+    .select("id, category, title, content, source_file, source_ref, updated_at")
     .order("category")
     .order("id");
   if (error) {
@@ -174,7 +174,12 @@ function renderEntries() {
     h3.textContent = e.title;
     const tag = document.createElement("span");
     tag.className = "tag";
-    tag.textContent = `${e.category}${e.source_file ? ` · from ${e.source_file}` : ""} · updated ${e.updated_at.slice(0, 10)}`;
+    const src = e.source_file
+      ? ` · from ${e.source_file}`
+      : e.source_ref
+        ? ` · Discord sync`
+        : "";
+    tag.textContent = `${e.category}${src} · updated ${e.updated_at.slice(0, 10)}`;
     head.append(h3, tag);
 
     const pre = document.createElement("pre");
@@ -207,7 +212,9 @@ function startEdit(e) {
   $("cancel-edit").hidden = false;
   $("save-status").textContent = e.source_file
     ? `Note: this came from ${e.source_file}. Re-running the seed script will overwrite edits made here.`
-    : "";
+    : e.source_ref
+      ? `Note: this came from Discord (${e.source_ref}). The next knowledge sync will overwrite edits made here.`
+      : "";
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
