@@ -8,5 +8,5 @@ const CHAT_URL = `${SUPABASE_URL}/functions/v1/chat`;
 // Single admin account for /admin; only the password is typed in the form.
 const ADMIN_EMAIL = "admin@salerno-ai.app";
 
-// Web chat uses Salernite login codes (from the Discord bot), not the admin password.
+// Web chat uses Salernite login codes from Discord `/ai-code` (ephemeral reply), not DMs or the admin password.
 const REQUIRE_LOGIN = true;
