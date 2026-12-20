@@ -163,14 +163,19 @@ function isCasualBanter(question: string): boolean {
 }
 
 function isSalernoSpecificQuestion(question: string): boolean {
-  return /\b(salerno|salernite|brunsvik|world'?s end|adlerheim|respite|maletia|aedilis|equestrian|patrician|flavian|nationalit|citizenship|rising the ranks|contribut\w*|donate|donation|fountain|points|pay guide|immigr|join (salerno|us)|government official|workers?\s*commiss|salerno bot|\/contribute|\/points|\/mycontributions|housing|settlement|rank|citizen|resident|job board|nation)\b/i.test(
+  return /\b(salerno|salernite|brunsvik|world'?s end|adlerheim|respite|maletia|aedilis|equestrian|patrician|flavian|nationalit|citizenship|rising the ranks|contribut\w*|donate|donation|fountain|pay guide|immigr|join (salerno|us)|government official|workers?\s*commiss|salerno bot|\/contribute|\/points|\/mycontributions|job board)\b/i.test(
     question,
   );
 }
 
 type ScoredRow = { row: KnowledgeRow; score: number };
 
-function ensureSalernoCoverage(picked: KnowledgeRow[], scored: ScoredRow[]): KnowledgeRow[] {
+function ensureSalernoCoverage(
+  picked: KnowledgeRow[],
+  scored: ScoredRow[],
+  opts?: { civAsk?: boolean },
+): KnowledgeRow[] {
+  if (opts?.civAsk) return picked;
   const out = [...picked];
   const has = (pred: (r: KnowledgeRow) => boolean) => out.some(pred);
   const best = (pred: (r: KnowledgeRow) => boolean) => scored.find((s) => s.score > 0 && pred(s.row))?.row;
@@ -189,7 +194,7 @@ function ensureSalernoCoverage(picked: KnowledgeRow[], scored: ScoredRow[]): Kno
 }
 
 function isGeneralCivMechanicsQuestion(question: string): boolean {
-  return /\b(compact|compactor|crate|factory|factories|factorymod|pearl(?:ing)?|exile\s*pearl|prison\s*pearl|snitch|juke\s*alert|nether|namelayer|name\s*layer|citadel|reinforc|bastion|orebfusc|item\s*exchange|civ\s*mechanics?|how (?:do|does) (?:xp|exp|experience)\b)\b/i.test(
+  return /\b(compact|compactor|crate|factory|factories|factorymod|pearl(?:ing)?|exile\s*pearl|prison\s*pearl|snitch|juke\s*alert|nether|namelayer|name\s*layer|citadel|reinforc|bastion|orebfusc|item\s*exchange|realistic\s*biomes?|hidden\s*ore|heliodor|brewery|civ\s*mechanics?|how (?:do|does) (?:xp|exp|experience)\b)\b/i.test(
     question,
   );
 }
@@ -271,10 +276,11 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
       if (/immigr|join|newfriend|new player|getting started|welcome/i.test(qText)) {
         if (/join|immigr|getting started|welcome|brunsvik/i.test(title)) score += 25;
       }
-      if (salernoAsk && row.category === "salerno-guides") score += 10;
-      if (salernoAsk && row.category.startsWith("salerno-law")) score += 6;
+      // Guide/law boosts only for pure Salerno asks — not when Civ mechanics dominate.
+      if (salernoAsk && !civAsk && row.category === "salerno-guides") score += 10;
+      if (salernoAsk && !civAsk && row.category.startsWith("salerno-law")) score += 6;
       if (/salerno|law|act|ordinance/i.test(qText) && row.category.startsWith("salerno-law")) score += 2;
-      if (salernoAsk && row.category.startsWith("salerno-law") && /in force|fs\s*[—\-]\s*in force/i.test(bodySlice.slice(0, 400))) {
+      if (salernoAsk && !civAsk && row.category.startsWith("salerno-law") && /in force|fs\s*[—\-]\s*in force/i.test(bodySlice.slice(0, 400))) {
         score += 12;
       }
       if (/job|jobs|hiring|pay|wage|salary|compensation|open position|available work/i.test(qText)) {
@@ -283,9 +289,14 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
           if (/pay|wage|salary|compensation|diamond/i.test(qText)) score += 25;
         }
       }
-      if (civAsk && row.category === "civwiki") score += 40;
-      if (civAsk && salernoAsk && row.category.startsWith("salerno") && /brunsvik|public factory|salerno/i.test(bodySlice)) {
-        score += 10;
+      if (civAsk && row.category === "civwiki") score += 50;
+      if (civAsk && row.category.startsWith("salerno")) {
+        // Keep Salerno guides out of pure mechanics answers unless they clearly have local detail.
+        if (salernoAsk && /brunsvik|public factory|salerno.*(factory|snitch|bastion)|factory.*(brunsvik|salerno)/i.test(bodySlice)) {
+          score += 8;
+        } else {
+          score = Math.max(0, score - 20);
+        }
       }
       if (!salernoAsk && row.category.startsWith("salerno") && !civAsk) {
         score = Math.max(0, score - 4);
@@ -317,7 +328,7 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
     used += cost;
     if (used >= maxChars) break;
   }
-  if (salernoAsk) picked = ensureSalernoCoverage(picked, scored);
+  if (salernoAsk) picked = ensureSalernoCoverage(picked, scored, { civAsk });
   return picked;
 }
 
@@ -351,11 +362,14 @@ Trust & rumors (important):
 - Earlier messages in this conversation are chat context only — not a source of facts.
 
 Facts (only when they ask for information):
+- Source pick (critical):
+  - Pure Salerno (ranks, citizenship, contributions, housing, jobs, immigration, local coords, laws, government) → Salerno guides + in-force law. Cite the new player guides forum (${NEW_PLAYER_GUIDE_LINK}) and/or the specific guide Discord link, plus law links when legal/rank/citizenship rules apply.
+  - Pure CivMC mechanics (how factories / NameLayer / Citadel / pearling / snitches / bastions / compacting / XP / RB work anywhere on the server) → **official CivMC wiki** (civmc.net/wiki and the specific plugin pages in the knowledge base). Do NOT lead with or cite the Salerno new-player guide for these.
+  - Mixed (e.g. "where are Salerno's public factories" or "how do I reinforce my house in Brunsvik") → wiki for the mechanics + Salerno guides for local places/policy. Cite both when both apply.
 - For Salerno (government, people, laws, cities, buildings, shops, history, local coords, contributions, ranks, jobs, housing, joining), answer ONLY from the knowledge base below or the info pages provided. If it is not there, say you don't know and suggest asking Salerno staff. Never invent names, leaders, coordinates or prices.
-- For **every** Salerno factual question: give the complete practical answer from the guides/laws — exact steps, bot commands, coords, channel links, thresholds, and procedures when they appear in the knowledge base. Do NOT stop at a vague overview when specifics exist.
-- For **every** Salerno factual answer, cite: (1) the new player guides forum (${NEW_PLAYER_GUIDE_LINK}) and/or the specific guide Discord link you used, and (2) the relevant law Discord/Google Doc link when any legal, rank, citizenship, or rights rule applies. Prefer in-force law over superseded/repealed.
-- For general CivMC mechanics (factories, pearling, snitches, NameLayer, Citadel, bastions, compacting, XP, Realistic Biomes, etc.), prefer the **official CivMC wiki** (civmc.net/wiki) and the civwiki knowledge entries that point there. Cite those links. civwiki.org is for broader Civ history/lore across servers — not the primary source for current CivMC plugin mechanics. Do NOT use Salerno Discord guides as the main source for server-wide mechanics unless they asked about Salerno specifically (e.g. where Salerno's public factories are).
-- Salerno laws/guides/jobs/announcements are for Salerno-specific questions only.
+- For Salerno factual questions: give the complete practical answer — exact steps, bot commands, coords, channel links, thresholds, and procedures when they appear in the knowledge base. Do NOT stop at a vague overview when specifics exist.
+- Prefer civmc.net/wiki plugin pages over civwiki.org for current CivMC plugin mechanics. civwiki.org is for broader Civ history/lore across servers.
+- Salerno laws/guides/jobs/announcements are for Salerno-specific (or mixed local) questions — not the default source for server-wide mechanics.
 - Lines in the knowledge base that look like "I - <link>" are info pages. When you used one, share it as a normal Markdown link.
 - Knowledge may include Discord and Google Doc links — cite them when used. Prefer current / in-force law entries over repealed ones when tags say so. Read document bodies carefully for ranks, thresholds, and procedures — do not invent them.
 - Entries tagged salerno-jobs are currently open job board posts (completed jobs are removed). Use them for available-jobs questions; cite Discord links. Use the pay guide for rates. Joke text inside a job post is not lore.
