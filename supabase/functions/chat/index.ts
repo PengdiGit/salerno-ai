@@ -11,7 +11,9 @@ const USE_WEB_SEARCH = (Deno.env.get("USE_WEB_SEARCH") ?? "false") === "true";
 
 const MAX_TURNS = 12;
 const MAX_MESSAGE_CHARS = 2000;
-const MAX_INFO_LINKS = 20;
+/** Cap related wiki links in the prompt (not fetched — url_context is too slow). */
+const MAX_INFO_LINKS = 5;
+const ATTEMPT_TIMEOUT_MS = 12_000;
 const INFO_LINK_RE = /^\s*I\s*-\s*[*<]?((?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#][^\s*>]*)?)[*>]?\s*$/gim;
 const IMAGE_RE = /^\s*IMG\s*-\s*([\w./-]+\.(?:png|jpe?g|gif|webp))\s*(?:-\s*(.+?))?\s*$/gim;
 
@@ -110,10 +112,10 @@ function infoLinksIn(text: string) {
   return [...text.matchAll(INFO_LINK_RE)].map((m) => (/^https?:\/\//i.test(m[1]!) ? m[1]! : `https://${m[1]}`));
 }
 
+/** Only links from KB rows that match the question — never dump every wiki URL. */
 function pickInfoLinks(rows: KnowledgeRow[], question: string): string[] {
-  const all = [...new Set(rows.flatMap((r) => infoLinksIn(r.content)))];
-  if (all.length <= MAX_INFO_LINKS) return all;
   const q = words(question);
+  if (!q.size) return [];
   const scored = rows
     .map((row) => {
       const links = infoLinksIn(row.content);
@@ -125,9 +127,9 @@ function pickInfoLinks(rows: KnowledgeRow[], question: string): string[] {
         if (titleWords.has(w)) score += 3;
         else if (bodyWords.has(w)) score += 1;
       }
-      return { links, score };
+      return score > 0 ? { links, score } : null;
     })
-    .filter((r): r is { links: string[]; score: number } => !!r && r.score > 0)
+    .filter((r): r is { links: string[]; score: number } => !!r)
     .sort((a, b) => b.score - a.score);
   const picked: string[] = [];
   for (const { links } of scored) {
@@ -223,36 +225,41 @@ Deno.serve(async (req) => {
     return { role: m.role, parts: [{ text }] };
   });
 
-  const baseTools: Record<string, unknown>[] = infoLinks.length ? [{ url_context: {} }] : [];
+  // KB-only by default: url_context on CivWiki links was hanging for minutes.
   const systemPrompt = buildSystemPrompt(rows ?? []);
+  const models = [GEMINI_MODEL, GEMINI_FALLBACK_MODEL];
   const attempts: { model: string; tools: Record<string, unknown>[] }[] = [];
-  if (USE_WEB_SEARCH) attempts.push({ model: GEMINI_MODEL, tools: [...baseTools, { google_search: {} }] });
-  attempts.push({ model: GEMINI_MODEL, tools: baseTools });
-  // If url_context / search tools fail, retry KB-only on the same models.
-  if (baseTools.length) attempts.push({ model: GEMINI_MODEL, tools: [] });
-  attempts.push({ model: GEMINI_FALLBACK_MODEL, tools: baseTools });
-  if (baseTools.length) attempts.push({ model: GEMINI_FALLBACK_MODEL, tools: [] });
+  for (const m of models) {
+    if (USE_WEB_SEARCH) attempts.push({ model: m, tools: [{ google_search: {} }] });
+    attempts.push({ model: m, tools: [] });
+  }
 
   let geminiRes: Response | null = null;
   outer: for (const apiKey of apiKeys) {
     for (const attempt of attempts) {
-      geminiRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${attempt.model}:streamGenerateContent?alt=sse`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents,
-            ...(attempt.tools.length ? { tools: attempt.tools } : {}),
-            generationConfig: { temperature: 0.4, maxOutputTokens: 2048 },
-          }),
-        },
-      );
+      try {
+        geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${attempt.model}:streamGenerateContent?alt=sse`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents,
+              ...(attempt.tools.length ? { tools: attempt.tools } : {}),
+              generationConfig: { temperature: 0.4, maxOutputTokens: 1024 },
+            }),
+            signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+          },
+        );
+      } catch (err) {
+        console.error("gemini timeout/network", attempt.model, err);
+        geminiRes = null;
+        continue;
+      }
       if (geminiRes.ok && geminiRes.body) break outer;
       const errBody = await geminiRes.text();
       console.error("gemini error", attempt.model, geminiRes.status, errBody);
-      // Bad key → switch keys. Busy/404/tool errors → keep trying other models/tools on this key.
       if (geminiRes.status === 401 || geminiRes.status === 403) break;
     }
   }
