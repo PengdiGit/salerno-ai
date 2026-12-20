@@ -141,36 +141,58 @@ function pickInfoLinks(rows: KnowledgeRow[], question: string): string[] {
   return picked;
 }
 
-function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChars = 36_000): KnowledgeRow[] {
+function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChars = 42_000): KnowledgeRow[] {
   if (!rows.length) return [];
   const q = words(question);
+  const qText = question.toLowerCase();
   const scored = rows
     .map((row) => {
       const titleWords = words(row.title);
-      const bodyWords = words(row.content.slice(0, 8_000));
+      const bodyWords = words(row.content.slice(0, 12_000));
       let score = 0;
       for (const w of q) {
-        if (titleWords.has(w)) score += 8;
+        if (titleWords.has(w)) score += 10;
         else if (bodyWords.has(w)) score += 2;
       }
-      if (/salerno|rank|citizen|resident|law|act|immigr/i.test(question) && row.category.startsWith("salerno")) score += 1;
+      const title = row.title.toLowerCase();
+      if (/rank|citizen|resident|aedilis|equestrian|patrician|flavian|nationalit/i.test(qText)) {
+        if (/citizenship and nationality/i.test(title)) score += 40;
+        if (/rising the ranks/i.test(title)) score += 30;
+        if (/stat\.?\s*order on citizenship/i.test(title)) score += 15;
+      }
+      if (/immigr|join|newfriend|new player/i.test(qText) && /join|immigr|getting started|welcome/i.test(title)) {
+        score += 20;
+      }
+      if (/salerno|law|act|ordinance/i.test(qText) && row.category.startsWith("salerno-law")) score += 2;
       return { row, score };
     })
-    .sort((a, b) => b.score - a.score || b.row.content.length - a.row.content.length);
+    .sort((a, b) => b.score - a.score || a.row.title.localeCompare(b.row.title));
 
+  const top = scored[0]?.score ?? 0;
+  const minScore = top > 0 ? Math.max(2, Math.floor(top * 0.2)) : 0;
   const picked: KnowledgeRow[] = [];
   let used = 0;
   for (const { row, score } of scored) {
-    if (score <= 0 && picked.length >= 6) continue;
+    if (score < minScore && picked.length >= 3) continue;
+    if (score <= 0 && picked.length >= 4) continue;
     const cost = row.title.length + row.content.length + 40;
-    if (picked.length && used + cost > maxChars) continue;
+    if (picked.length && used + cost > maxChars) {
+      if (score >= top * 0.5 && used < maxChars * 0.7) {
+        const room = maxChars - used - row.title.length - 80;
+        if (room > 2_000) {
+          picked.push({ ...row, content: row.content.slice(0, room) });
+          used = maxChars;
+        }
+      }
+      continue;
+    }
     picked.push(row);
     used += cost;
     if (used >= maxChars) break;
   }
   if (!picked.length) {
-    for (const { row } of scored.slice(0, 8)) {
-      const clipped = { ...row, content: row.content.slice(0, 4_000) };
+    for (const { row } of scored.slice(0, 6)) {
+      const clipped = { ...row, content: row.content.slice(0, 5_000) };
       const cost = clipped.title.length + clipped.content.length + 40;
       if (used + cost > maxChars) break;
       picked.push(clipped);
