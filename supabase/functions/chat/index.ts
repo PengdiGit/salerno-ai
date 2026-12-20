@@ -252,10 +252,8 @@ Deno.serve(async (req) => {
       if (geminiRes.ok && geminiRes.body) break outer;
       const errBody = await geminiRes.text();
       console.error("gemini error", attempt.model, geminiRes.status, errBody);
-      // Auth/quota/busy → try the next API key sooner. Other errors → next model/tools attempt.
-      if (geminiRes.status === 401 || geminiRes.status === 403 || geminiRes.status === 429 || geminiRes.status === 503) {
-        break;
-      }
+      // Bad key → switch keys. Busy/404/tool errors → keep trying other models/tools on this key.
+      if (geminiRes.status === 401 || geminiRes.status === 403) break;
     }
   }
 
