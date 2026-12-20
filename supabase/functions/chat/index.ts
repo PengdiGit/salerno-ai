@@ -22,19 +22,23 @@ const supabase = createClient(
 );
 
 let geminiKey = Deno.env.get("GEMINI_API_KEY") ?? "";
+let geminiKeyFallback = Deno.env.get("GEMINI_API_KEY_FALLBACK") ?? "";
 
-async function getGeminiKey() {
-  if (geminiKey) return geminiKey;
-  const { data, error } = await supabase.from("ai_secrets").select("value").eq("name", "gemini_api_key").maybeSingle();
-  if (error) console.error("ai_secrets error", error);
-  if (typeof data?.value === "string" && data.value) {
-    geminiKey = data.value;
-    return geminiKey;
-  }
-  const vault = await supabase.rpc("get_secret", { p_name: "gemini_api_key" });
-  if (vault.error) console.error("vault error", vault.error);
-  geminiKey = typeof vault.data === "string" ? vault.data : "";
-  return geminiKey;
+async function secretFromDb(name: string): Promise<string> {
+  const { data, error } = await supabase.from("ai_secrets").select("value").eq("name", name).maybeSingle();
+  if (error) console.error("ai_secrets error", name, error);
+  if (typeof data?.value === "string" && data.value) return data.value;
+  const vault = await supabase.rpc("get_secret", { p_name: name });
+  if (vault.error) console.error("vault error", name, vault.error);
+  return typeof vault.data === "string" ? vault.data : "";
+}
+
+async function getGeminiKeys(): Promise<string[]> {
+  if (!geminiKey) geminiKey = await secretFromDb("gemini_api_key");
+  if (!geminiKeyFallback) geminiKeyFallback = await secretFromDb("gemini_api_key_fallback");
+  const keys = [geminiKey];
+  if (geminiKeyFallback && geminiKeyFallback !== geminiKey) keys.push(geminiKeyFallback);
+  return keys.filter(Boolean);
 }
 
 function hashLoginCode(code: string) {
@@ -181,8 +185,8 @@ Deno.serve(async (req) => {
   const discordUserId = await discordUserFromCode(code);
   if (!discordUserId) return json(req, 401, { error: "Enter a valid Salerno AI login code." });
 
-  const apiKey = await getGeminiKey();
-  if (!apiKey) return json(req, 500, { error: "Server is missing the Gemini API key" });
+  const apiKeys = await getGeminiKeys();
+  if (!apiKeys.length) return json(req, 500, { error: "Server is missing the Gemini API key" });
 
   const messages = parseMessages(body);
   if (!messages) return json(req, 400, { error: "Expected { messages: [{ role, text }] } ending with a user message" });
@@ -230,23 +234,25 @@ Deno.serve(async (req) => {
   if (baseTools.length) attempts.push({ model: GEMINI_FALLBACK_MODEL, tools: [] });
 
   let geminiRes: Response | null = null;
-  for (const attempt of attempts) {
-    geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${attempt.model}:streamGenerateContent?alt=sse`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents,
-          ...(attempt.tools.length ? { tools: attempt.tools } : {}),
-          generationConfig: { temperature: 0.4, maxOutputTokens: 2048 },
-        }),
-      },
-    );
-    if (geminiRes.ok && geminiRes.body) break;
-    console.error("gemini error", attempt.model, geminiRes.status, await geminiRes.text());
-    // Keep trying (404 retired models, tool errors, rate limits, etc.).
+  outer: for (const apiKey of apiKeys) {
+    for (const attempt of attempts) {
+      geminiRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${attempt.model}:streamGenerateContent?alt=sse`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents,
+            ...(attempt.tools.length ? { tools: attempt.tools } : {}),
+            generationConfig: { temperature: 0.4, maxOutputTokens: 2048 },
+          }),
+        },
+      );
+      if (geminiRes.ok && geminiRes.body) break outer;
+      console.error("gemini error", attempt.model, geminiRes.status, await geminiRes.text());
+      // Keep trying (404 retired models, tool errors, rate limits, wrong key, etc.).
+    }
   }
 
   if (!geminiRes?.ok || !geminiRes.body) {
