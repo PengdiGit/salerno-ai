@@ -112,35 +112,6 @@ function infoLinksIn(text: string) {
   return [...text.matchAll(INFO_LINK_RE)].map((m) => (/^https?:\/\//i.test(m[1]!) ? m[1]! : `https://${m[1]}`));
 }
 
-/** Only links from KB rows that match the question — never dump every wiki URL. */
-function pickInfoLinks(rows: KnowledgeRow[], question: string): string[] {
-  const q = words(question);
-  if (!q.size) return [];
-  const scored = rows
-    .map((row) => {
-      const links = infoLinksIn(row.content);
-      if (!links.length) return null;
-      const titleWords = words(row.title);
-      const bodyWords = words(row.content);
-      let score = 0;
-      for (const w of q) {
-        if (titleWords.has(w)) score += 3;
-        else if (bodyWords.has(w)) score += 1;
-      }
-      return score > 0 ? { links, score } : null;
-    })
-    .filter((r): r is { links: string[]; score: number } => !!r)
-    .sort((a, b) => b.score - a.score);
-  const picked: string[] = [];
-  for (const { links } of scored) {
-    for (const link of links) {
-      if (!picked.includes(link)) picked.push(link);
-      if (picked.length >= MAX_INFO_LINKS) return picked;
-    }
-  }
-  return picked;
-}
-
 const TRUSTED_KB_CATEGORIES = new Set([
   "salerno-law",
   "salerno-guides",
@@ -172,17 +143,72 @@ function isCasualBanter(question: string): boolean {
   return false;
 }
 
+function isSalernoSpecificQuestion(question: string): boolean {
+  return /\b(salerno|salernite|brunsvik|aedilis|equestrian|patrician|flavian|nationalit|citizenship|rising the ranks|contribution|pay guide|immigr|join (salerno|us)|government official|workers?\s*commiss|salerno bot)\b/i.test(
+    question,
+  );
+}
+
+function isGeneralCivMechanicsQuestion(question: string): boolean {
+  return /\b(compact|compactor|crate|factory|factories|factorymod|pearl(?:ing)?|exile\s*pearl|prison\s*pearl|snitch|juke\s*alert|nether|namelayer|name\s*layer|citadel|reinforc|bastion|orebfusc|item\s*exchange|civ\s*mechanics?|how (?:do|does) (?:xp|exp|experience)\b)\b/i.test(
+    question,
+  );
+}
+
+/** Only links from KB rows that match the question — never dump every wiki URL. */
+function pickInfoLinks(rows: KnowledgeRow[], question: string): string[] {
+  const q = words(question);
+  if (!q.size) return [];
+  const preferWiki = isGeneralCivMechanicsQuestion(question) && !isSalernoSpecificQuestion(question);
+  const scored = rows
+    .map((row) => {
+      const links = infoLinksIn(row.content);
+      if (!links.length) return null;
+      const titleWords = words(row.title);
+      const bodyWords = words(row.content);
+      let score = 0;
+      for (const w of q) {
+        if (titleWords.has(w)) score += 3;
+        else if (bodyWords.has(w)) score += 1;
+      }
+      if (preferWiki && row.category === "civwiki") score += 20;
+      if (preferWiki && /civwiki\.org/i.test(links.join(" "))) score += 10;
+      return score > 0 ? { links, score } : null;
+    })
+    .filter((r): r is { links: string[]; score: number } => !!r)
+    .sort((a, b) => b.score - a.score);
+  const picked: string[] = [];
+  for (const { links } of scored) {
+    const ordered = preferWiki
+      ? [...links].sort((a, b) => Number(/civwiki\.org/i.test(b)) - Number(/civwiki\.org/i.test(a)))
+      : links;
+    for (const link of ordered) {
+      if (!picked.includes(link)) picked.push(link);
+      if (picked.length >= MAX_INFO_LINKS) return picked;
+    }
+  }
+  return picked;
+}
+
 function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChars = 42_000): KnowledgeRow[] {
-  const trusted = rows.filter((r) => isTrustedKnowledgeCategory(r.category));
+  let trusted = rows.filter((r) => isTrustedKnowledgeCategory(r.category));
   if (!trusted.length) return [];
   if (isCasualBanter(question)) return [];
+
+  const salernoAsk = isSalernoSpecificQuestion(question);
+  const civAsk = isGeneralCivMechanicsQuestion(question);
+  if (civAsk && !salernoAsk) {
+    trusted = trusted.filter((r) => r.category === "civwiki");
+    if (!trusted.length) return [];
+  }
 
   const q = words(question);
   const qText = question.toLowerCase();
   const scored = trusted
     .map((row) => {
       const titleWords = words(row.title);
-      const bodyWords = words(row.content.slice(0, 12_000));
+      const bodySlice = row.content.slice(0, 12_000);
+      const bodyWords = words(bodySlice);
       let score = 0;
       for (const w of q) {
         if (titleWords.has(w)) score += 10;
@@ -203,6 +229,13 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
         if (/pay\s*guide|jobs?\s*pay/i.test(title) || row.category === "salerno-guides") {
           if (/pay|wage|salary|compensation|diamond/i.test(qText)) score += 25;
         }
+      }
+      if (civAsk && row.category === "civwiki") score += 40;
+      if (civAsk && salernoAsk && row.category.startsWith("salerno") && /brunsvik|public factory|salerno/i.test(bodySlice)) {
+        score += 10;
+      }
+      if (!salernoAsk && row.category.startsWith("salerno") && !civAsk) {
+        score = Math.max(0, score - 4);
       }
       return { row, score };
     })
@@ -262,8 +295,9 @@ Trust & rumors (important):
 - Earlier messages in this conversation are chat context only — not a source of facts.
 
 Facts (only when they ask for information):
-- For anything about Salerno (its government, people, laws, cities, buildings, shops, history), answer ONLY from the knowledge base below or the info pages provided. If it is not there, say you don't know and suggest asking Salerno staff. Never invent names, leaders, coordinates or prices.
-- For general CivMC mechanics, use the knowledge base first, then the provided info pages, then your own knowledge of CivMC / Civ servers (say when you are less sure, and point to the CivWiki).
+- For anything about Salerno (its government, people, laws, cities, buildings, shops, history, local coords), answer ONLY from the knowledge base below or the info pages provided. If it is not there, say you don't know and suggest asking Salerno staff. Never invent names, leaders, coordinates or prices.
+- For general CivMC mechanics (factories, pearling, snitches, NameLayer, Citadel, bastions, compacting, XP, nether, etc.), prefer CivWiki pages (civwiki.org) and the civwiki knowledge entries. Cite those wiki links. Do NOT use Salerno Discord guides as the main source for server-wide mechanics unless they asked about Salerno specifically (e.g. where Salerno's public factories are).
+- Salerno laws/guides/jobs/announcements are for Salerno-specific questions only.
 - Lines in the knowledge base that look like "I - <link>" are info pages. When you used one, share it as a normal Markdown link.
 - Knowledge may include Discord and Google Doc links — cite them when used. Prefer current / in-force law entries over repealed ones when tags say so. Read document bodies carefully for ranks, thresholds, and procedures — do not invent them.
 - Entries tagged salerno-jobs are currently open job board posts (completed jobs are removed). Use them for available-jobs questions; cite Discord links. Use the pay guide for rates. Joke text inside a job post is not lore.
