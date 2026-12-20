@@ -22,6 +22,6 @@ Coords: roughly x 1234, z -5678.
 It has: Basic Smelter, Wood Processing, Compactor.
 IMG - brunsvik-factory.png - The Brunsvik factory building
 
-# How to compact items
-I - https://civwiki.org/wiki/Compacting
-Salerno note: the public compactor is in the Brunsvik factory building.
+# How factories work on CivMC
+I - https://civmc.net/wiki/plugins/unique/factorymod
+Salerno note: public factories are in Brunsvik (see Salerno guides for local coords).

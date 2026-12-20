@@ -211,7 +211,8 @@ function pickInfoLinks(rows: KnowledgeRow[], question: string): string[] {
         else if (bodyWords.has(w)) score += 1;
       }
       if (preferWiki && row.category === "civwiki") score += 20;
-      if (preferWiki && /civwiki\.org/i.test(links.join(" "))) score += 10;
+      if (preferWiki && /civmc\.net\/wiki/i.test(links.join(" "))) score += 15;
+      if (preferWiki && /civwiki\.org/i.test(links.join(" "))) score += 3;
       return score > 0 ? { links, score } : null;
     })
     .filter((r): r is { links: string[]; score: number } => !!r)
@@ -219,7 +220,9 @@ function pickInfoLinks(rows: KnowledgeRow[], question: string): string[] {
   const picked: string[] = [];
   for (const { links } of scored) {
     const ordered = preferWiki
-      ? [...links].sort((a, b) => Number(/civwiki\.org/i.test(b)) - Number(/civwiki\.org/i.test(a)))
+      ? [...links].sort(
+          (a, b) => Number(/civmc\.net\/wiki/i.test(b)) - Number(/civmc\.net\/wiki/i.test(a)),
+        )
       : links;
     for (const link of ordered) {
       if (!picked.includes(link)) picked.push(link);
@@ -351,7 +354,7 @@ Facts (only when they ask for information):
 - For Salerno (government, people, laws, cities, buildings, shops, history, local coords, contributions, ranks, jobs, housing, joining), answer ONLY from the knowledge base below or the info pages provided. If it is not there, say you don't know and suggest asking Salerno staff. Never invent names, leaders, coordinates or prices.
 - For **every** Salerno factual question: give the complete practical answer from the guides/laws — exact steps, bot commands, coords, channel links, thresholds, and procedures when they appear in the knowledge base. Do NOT stop at a vague overview when specifics exist.
 - For **every** Salerno factual answer, cite: (1) the new player guides forum (${NEW_PLAYER_GUIDE_LINK}) and/or the specific guide Discord link you used, and (2) the relevant law Discord/Google Doc link when any legal, rank, citizenship, or rights rule applies. Prefer in-force law over superseded/repealed.
-- For general CivMC mechanics (factories, pearling, snitches, NameLayer, Citadel, bastions, compacting, XP, nether, etc.), prefer CivWiki pages (civwiki.org) and the civwiki knowledge entries. Cite those wiki links. Do NOT use Salerno Discord guides as the main source for server-wide mechanics unless they asked about Salerno specifically (e.g. where Salerno's public factories are).
+- For general CivMC mechanics (factories, pearling, snitches, NameLayer, Citadel, bastions, compacting, XP, Realistic Biomes, etc.), prefer the **official CivMC wiki** (civmc.net/wiki) and the civwiki knowledge entries that point there. Cite those links. civwiki.org is for broader Civ history/lore across servers — not the primary source for current CivMC plugin mechanics. Do NOT use Salerno Discord guides as the main source for server-wide mechanics unless they asked about Salerno specifically (e.g. where Salerno's public factories are).
 - Salerno laws/guides/jobs/announcements are for Salerno-specific questions only.
 - Lines in the knowledge base that look like "I - <link>" are info pages. When you used one, share it as a normal Markdown link.
 - Knowledge may include Discord and Google Doc links — cite them when used. Prefer current / in-force law entries over repealed ones when tags say so. Read document bodies carefully for ranks, thresholds, and procedures — do not invent them.
