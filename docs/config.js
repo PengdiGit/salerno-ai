@@ -5,5 +5,8 @@ const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 
 const CHAT_URL = `${SUPABASE_URL}/functions/v1/chat`;
 
+// Single admin account for /admin; only the password is typed in the form.
+const ADMIN_EMAIL = "admin@salerno-ai.app";
+
 // Web chat uses Salernite login codes (from the Discord bot), not the admin password.
 const REQUIRE_LOGIN = true;

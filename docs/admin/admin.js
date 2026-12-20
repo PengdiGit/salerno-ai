@@ -16,7 +16,7 @@ async function showView() {
     return;
   }
 
-  const { data: admin } = await sb.from("admins").select("user_id").eq("user_id", session.user.id).maybeSingle();
+  const { data: admin } = await sb.from("ai_admins").select("user_id").eq("user_id", session.user.id).maybeSingle();
   logoutBtn.hidden = false;
   if (!admin) {
     loginView.hidden = false;
