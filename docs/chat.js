@@ -1,4 +1,5 @@
 const HISTORY_KEY = "salerno-ai-history";
+const CODE_KEY = "salerno-ai-login-code";
 const MAX_HISTORY = 12;
 
 const messagesEl = document.getElementById("messages");
@@ -9,8 +10,6 @@ const sendBtn = document.getElementById("send-btn");
 const gateEl = document.getElementById("gate");
 const appEl = document.getElementById("app");
 const logoutBtn = document.getElementById("logout-btn");
-
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 let history = loadHistory();
 let busy = false;
@@ -26,6 +25,18 @@ function loadHistory() {
 
 function saveHistory() {
   sessionStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-MAX_HISTORY)));
+}
+
+function getCode() {
+  return (localStorage.getItem(CODE_KEY) || "").trim();
+}
+
+function setCode(code) {
+  localStorage.setItem(CODE_KEY, code.trim().toUpperCase());
+}
+
+function clearCode() {
+  localStorage.removeItem(CODE_KEY);
 }
 
 function renderMarkdown(text) {
@@ -57,7 +68,6 @@ function renderMarkdown(text) {
   return wrapper.innerHTML;
 }
 
-// Uploaded images live in Supabase Storage; if one isn't there, try docs/images/ in the repo, then hide it.
 messagesEl.addEventListener("error", (e) => {
   const img = e.target;
   if (img.tagName !== "IMG") return;
@@ -126,20 +136,26 @@ async function ask(question) {
   let answer = "";
   let sources = [];
   try {
-    const headers = { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY };
-    const { data: { session } } = await sb.auth.getSession();
-    if (session) headers.Authorization = `Bearer ${session.access_token}`;
+    const code = getCode();
+    if (!code) {
+      showGate("Enter your login code.");
+      throw new Error("Missing login code.");
+    }
 
     const res = await fetch(CHAT_URL, {
       method: "POST",
-      headers,
-      body: JSON.stringify({ messages: history.slice(-MAX_HISTORY) }),
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_ANON_KEY,
+        "x-salerno-code": code,
+      },
+      body: JSON.stringify({ messages: history.slice(-MAX_HISTORY), code }),
     });
 
     if (res.status === 401 || res.status === 403) {
-      await sb.auth.signOut();
-      showGate("Please log in again.");
-      throw new Error("Your login expired. Log in and ask again.");
+      clearCode();
+      showGate("That login code is invalid or revoked.");
+      throw new Error("Your login code was rejected. Enter a new one.");
     }
     if (!res.ok || !res.body) {
       const err = await res.json().catch(() => ({}));
@@ -235,26 +251,28 @@ document.getElementById("gate-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const pw = document.getElementById("gate-password");
   const status = document.getElementById("gate-status");
+  const code = pw.value.trim().toUpperCase();
   status.textContent = "Checking...";
-  const { error } = await sb.auth.signInWithPassword({ email: ADMIN_EMAIL, password: pw.value });
-  pw.value = "";
-  if (error) {
-    status.textContent = "Wrong password.";
+  // Probe the chat endpoint with an empty-ish validation request via OPTIONS is not enough;
+  // store the code and open the app — first real ask will reject a bad code.
+  if (!/^SAL-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) {
+    status.textContent = "Codes look like SAL-XXXX-XXXX.";
     return;
   }
+  setCode(code);
+  pw.value = "";
   showApp();
 });
 
-logoutBtn.addEventListener("click", async () => {
-  await sb.auth.signOut();
+logoutBtn.addEventListener("click", () => {
+  clearCode();
   showGate();
 });
 
 for (const m of history) addMessage(m.role, m.text);
 
-(async () => {
+(() => {
   if (!REQUIRE_LOGIN) return showApp();
-  const { data: { session } } = await sb.auth.getSession();
-  if (session) showApp();
+  if (getCode()) showApp();
   else showGate();
 })();
