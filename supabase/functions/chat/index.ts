@@ -250,8 +250,12 @@ Deno.serve(async (req) => {
         },
       );
       if (geminiRes.ok && geminiRes.body) break outer;
-      console.error("gemini error", attempt.model, geminiRes.status, await geminiRes.text());
-      // Keep trying (404 retired models, tool errors, rate limits, wrong key, etc.).
+      const errBody = await geminiRes.text();
+      console.error("gemini error", attempt.model, geminiRes.status, errBody);
+      // Auth/quota/busy → try the next API key sooner. Other errors → next model/tools attempt.
+      if (geminiRes.status === 401 || geminiRes.status === 403 || geminiRes.status === 429 || geminiRes.status === 503) {
+        break;
+      }
     }
   }
 
