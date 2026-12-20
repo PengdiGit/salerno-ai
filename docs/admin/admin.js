@@ -232,12 +232,31 @@ async function deleteEntry(e) {
   await loadEntries();
 }
 
+const TRUSTED_CATEGORIES = new Set([
+  "salerno-law",
+  "salerno-guides",
+  "salerno-jobs",
+  "salerno-announcements",
+  "civwiki",
+]);
+
+function isTrustedCategory(category) {
+  const c = category.trim().toLowerCase();
+  return TRUSTED_CATEGORIES.has(c) || c.startsWith("salerno-law");
+}
+
 $("entry-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const id = $("entry-id").value;
+  const category = $("entry-category").value.trim().toLowerCase();
+  if (!isTrustedCategory(category)) {
+    $("save-status").textContent =
+      "Category must be salerno-law, salerno-guides, salerno-jobs, salerno-announcements, or civwiki (no joke categories).";
+    return;
+  }
   const row = {
     title: $("entry-title").value.trim(),
-    category: $("entry-category").value.trim().toLowerCase(),
+    category,
     content: $("entry-content").value.trim(),
   };
   $("save-status").textContent = "Saving...";

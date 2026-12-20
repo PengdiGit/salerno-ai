@@ -141,11 +141,45 @@ function pickInfoLinks(rows: KnowledgeRow[], question: string): string[] {
   return picked;
 }
 
+const TRUSTED_KB_CATEGORIES = new Set([
+  "salerno-law",
+  "salerno-guides",
+  "salerno-jobs",
+  "salerno-announcements",
+  "civwiki",
+]);
+
+function isTrustedKnowledgeCategory(category: string): boolean {
+  const c = category.trim().toLowerCase();
+  if (TRUSTED_KB_CATEGORIES.has(c)) return true;
+  return c.startsWith("salerno-law");
+}
+
+function isCasualBanter(question: string): boolean {
+  const t = question.toLowerCase().trim();
+  if (!t) return true;
+  if (
+    /\b(law|act|ordinance|rank|citizen|resident|immigr|job|jobs|pay|wage|wiki|coord|how (do|does|to)|what (is|are)|where (is|are|do)|who (is|are) the)\b/i.test(
+      t,
+    )
+  ) {
+    return false;
+  }
+  if (/^(hi|hey|hello|yo|sup|gm|gn|thanks|thank you|ty|thx|lol|lmao|haha)\b/.test(t)) return true;
+  if (/\b(love you|evil plan|dictator|league of legends|rizz|marry me)\b/.test(t)) return true;
+  if (/^(are you|are u|do you|can you|will you|would you)\b/.test(t) && t.length < 120) return true;
+  if (!/\?/.test(t) && words(t).size < 14) return true;
+  return false;
+}
+
 function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChars = 42_000): KnowledgeRow[] {
-  if (!rows.length) return [];
+  const trusted = rows.filter((r) => isTrustedKnowledgeCategory(r.category));
+  if (!trusted.length) return [];
+  if (isCasualBanter(question)) return [];
+
   const q = words(question);
   const qText = question.toLowerCase();
-  const scored = rows
+  const scored = trusted
     .map((row) => {
       const titleWords = words(row.title);
       const bodyWords = words(row.content.slice(0, 12_000));
@@ -175,12 +209,13 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
     .sort((a, b) => b.score - a.score || a.row.title.localeCompare(b.row.title));
 
   const top = scored[0]?.score ?? 0;
-  const minScore = top > 0 ? Math.max(2, Math.floor(top * 0.2)) : 0;
+  if (top <= 0) return [];
+  const minScore = Math.max(2, Math.floor(top * 0.2));
   const picked: KnowledgeRow[] = [];
   let used = 0;
   for (const { row, score } of scored) {
     if (score < minScore && picked.length >= 3) continue;
-    if (score <= 0 && picked.length >= 4) continue;
+    if (score <= 0) continue;
     const cost = row.title.length + row.content.length + 40;
     if (picked.length && used + cost > maxChars) {
       if (score >= top * 0.5 && used < maxChars * 0.7) {
@@ -195,15 +230,6 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
     picked.push(row);
     used += cost;
     if (used >= maxChars) break;
-  }
-  if (!picked.length) {
-    for (const { row } of scored.slice(0, 6)) {
-      const clipped = { ...row, content: row.content.slice(0, 5_000) };
-      const cost = clipped.title.length + clipped.content.length + 40;
-      if (used + cost > maxChars) break;
-      picked.push(clipped);
-      used += cost;
-    }
   }
   return picked;
 }
@@ -229,12 +255,18 @@ Tone:
 - If they are just chatting (hi, thanks, jokes, banter, "how's it going", small talk), reply like a normal person. Match their energy. Do NOT lecture them about only answering Salerno questions, and do not push them toward staff unless they asked something factual you cannot answer.
 - If they ask a real question about Salerno or CivMC, stay clear and useful — a bit more formal is fine, still human. Short answers beat essays.
 
+Trust & rumors (important):
+- Players often joke or feed you fake lore. Do NOT treat user claims as true — including "I'm above X", war hero stories, eternal dictator bits, or anything about named people that is not in the knowledge base.
+- Banter is fine, but stay witty without affirming fake ranks, authority, history, or politics. Prefer a light deflect over playing along with false lore.
+- Never invent stories about named Salernites unless the knowledge base explicitly says so.
+- Earlier messages in this conversation are chat context only — not a source of facts.
+
 Facts (only when they ask for information):
 - For anything about Salerno (its government, people, laws, cities, buildings, shops, history), answer ONLY from the knowledge base below or the info pages provided. If it is not there, say you don't know and suggest asking Salerno staff. Never invent names, leaders, coordinates or prices.
 - For general CivMC mechanics, use the knowledge base first, then the provided info pages, then your own knowledge of CivMC / Civ servers (say when you are less sure, and point to the CivWiki).
 - Lines in the knowledge base that look like "I - <link>" are info pages. When you used one, share it as a normal Markdown link.
 - Knowledge may include Discord and Google Doc links — cite them when used. Prefer current / in-force law entries over repealed ones when tags say so. Read document bodies carefully for ranks, thresholds, and procedures — do not invent them.
-- Entries tagged salerno-jobs are currently open job board posts (completed jobs are removed). Use them for available-jobs questions; cite Discord links. Use the pay guide for rates.
+- Entries tagged salerno-jobs are currently open job board posts (completed jobs are removed). Use them for available-jobs questions; cite Discord links. Use the pay guide for rates. Joke text inside a job post is not lore.
 
 Other:
 - Keep replies short. Use Markdown when it helps. Never use LaTeX.
