@@ -141,29 +141,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
   opacity: 0.95;
 }
 
-.leaflet-div-icon.segment-trash {
-  background: transparent !important;
-  border: none !important;
-}
-.segment-trash-btn {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 999px;
-  background: #c0504d;
-  color: #fff;
-  cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-  padding: 0;
-}
-.segment-trash-btn:hover,
-.segment-trash-btn:focus {
-  background: #d45a56;
-  outline: none;
-}
 #login-card {
   max-width: 420px;
   margin: 10vh auto;

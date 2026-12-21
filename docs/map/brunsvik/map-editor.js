@@ -25,13 +25,11 @@
     var draftLayer = L.layerGroup().addTo(map);
     var previewLayer = L.layerGroup().addTo(map);
     var handlesLayer = L.layerGroup().addTo(map);
-    var segmentActionLayer = L.layerGroup().addTo(map);
 
     var tool = "select"; // select | building | road
     var draftPoints = [];
     var draftLine = null;
     var selected = null; // { type, id }
-    var selectedPathIndex = null;
     var reviewingSuggestionId = null;
     var draggingHandle = false;
     var isCoarsePointer =
@@ -66,64 +64,6 @@
       handlesLayer.clearLayers();
     }
 
-    function clearSegmentAction() {
-      segmentActionLayer.clearLayers();
-      selectedPathIndex = null;
-    }
-
-    function pathMidLatLng(path) {
-      if (!path || !path.length) return null;
-      var mid = path[Math.floor(path.length / 2)];
-      return L.latLng(mid[0], mid[1]);
-    }
-
-    function showSegmentTrash(roadId, pathIndex) {
-      segmentActionLayer.clearLayers();
-      selectedPathIndex = pathIndex;
-      var road = roadsData[roadId];
-      if (!road || !road.paths || !road.paths[pathIndex]) return;
-      var mid = pathMidLatLng(road.paths[pathIndex]);
-      if (!mid) return;
-      // Offset upward on the image so the button sits clearly above the stroke
-      // and is less likely to cover a neighbouring segment.
-      mid = L.latLng(mid.lat + 22, mid.lng);
-
-      var trashIcon = L.divIcon({
-        className: "leaflet-div-icon segment-trash",
-        html:
-          '<button type="button" class="segment-trash-btn" title="Delete segment" aria-label="Delete segment">' +
-          '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-          '<polyline points="3 6 5 6 21 6"></polyline>' +
-          '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>' +
-          '<path d="M10 11v6"></path><path d="M14 11v6"></path>' +
-          '<path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>' +
-          "</svg></button>",
-        iconSize: [40, 40],
-        iconAnchor: [20, 40],
-      });
-      var marker = L.marker(mid, {
-        icon: trashIcon,
-        interactive: true,
-        keyboard: false,
-        zIndexOffset: 1200,
-      }).addTo(segmentActionLayer);
-
-      marker.on("click", function (e) {
-        L.DomEvent.stopPropagation(e);
-      });
-
-      // Button inside icon — bind after DOM is ready
-      setTimeout(function () {
-        var btn = marker.getElement() && marker.getElement().querySelector(".segment-trash-btn");
-        if (!btn) return;
-        btn.addEventListener("click", function (ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          deleteRoadSegment(roadId, pathIndex);
-        });
-      }, 0);
-    }
-
     function deleteRoadSegment(roadId, pathIndex) {
       var road = roadsData[roadId];
       if (!road || !road.paths) return;
@@ -132,10 +72,13 @@
         return;
       }
       road.paths.splice(pathIndex, 1);
-      clearSegmentAction();
-      redrawLayers();
-      renderHandles();
-      renderForm();
+      if (selected && selected.type === "road" && selected.id === roadId) {
+        redrawLayers();
+        renderHandles();
+        renderForm();
+      } else {
+        selectFeature("road", roadId);
+      }
       setStatus("Segment deleted — save to persist.");
     }
 
@@ -340,7 +283,7 @@
         (road.paths || []).forEach(function (path, pathIndex) {
           var line = L.polyline(path, {
             color: road.color,
-            weight: roadSelected && selectedPathIndex === pathIndex ? 5 : 3,
+            weight: roadSelected ? 4 : 3,
             opacity: roadSelected ? 1 : 0.75,
             interactive: false,
           }).addTo(roadsLayer);
@@ -355,17 +298,14 @@
           hit.on("click", function (e) {
             if (tool !== "select") return;
             L.DomEvent.stopPropagation(e);
-            if (roadSelected) {
-              showSegmentTrash(id, pathIndex);
-              redrawLayers();
-              setStatus("Tap the trash to delete this segment, or drag handles to reshape.");
-            } else {
-              clearSegmentAction();
-              selectFeature("road", id);
-              // After select, highlight this segment's trash immediately
-              showSegmentTrash(id, pathIndex);
-              redrawLayers();
-            }
+            selectFeature("road", id);
+          });
+          hit.on("contextmenu", function (e) {
+            if (tool !== "select") return;
+            L.DomEvent.preventDefault(e);
+            L.DomEvent.stopPropagation(e);
+            if (!allowRoads) return;
+            deleteRoadSegment(id, pathIndex);
           });
         });
       });
@@ -381,7 +321,6 @@
         poly.on("click", function (e) {
           if (tool !== "select") return;
           L.DomEvent.stopPropagation(e);
-          clearSegmentAction();
           selectFeature("building", id);
         });
       });
@@ -490,10 +429,7 @@
     function setTool(next) {
       tool = next;
       clearDraft();
-      if (tool !== "select") {
-        clearHandles();
-        clearSegmentAction();
-      }
+      if (tool !== "select") clearHandles();
       panel.querySelectorAll("[data-tool]").forEach(function (btn) {
         btn.classList.toggle("active", btn.getAttribute("data-tool") === tool);
       });
@@ -513,12 +449,11 @@
 
     function selectFeature(type, id) {
       selected = { type: type, id: id };
-      clearSegmentAction();
       redrawLayers();
       renderForm();
       renderHandles();
       if (type === "road" && canEditSelectedGeometry()) {
-        setStatus("Drag handles to reshape. Tap a segment for the trash button to delete it.");
+        setStatus("Drag handles to reshape. Right-click a segment to delete it.");
       } else if (canEditSelectedGeometry()) {
         setStatus("Drag yellow handles to reshape. Hollow midpoints add points. Double-click a handle to delete.");
       }
@@ -609,7 +544,7 @@
           roadPointCount +
           "</span> across " +
           (r.paths || []).length +
-          " segment(s). Drag handles to reshape; tap a segment for the trash button to remove it; hollow dots add points.</p>";
+          " segment(s). Drag handles to reshape; right-click a segment to delete it; hollow dots add points.</p>";
         html += '<div class="editor-actions">';
         html += '<button type="button" class="btn" id="ed-save">Save road</button>';
         html += '<button type="button" class="ghost danger" id="ed-delete">Delete</button>';
@@ -788,13 +723,17 @@
       }
     }
 
+    map.on("contextmenu", function (e) {
+      // Keep the native menu off the editor canvas (segment delete uses layer handlers).
+      L.DomEvent.preventDefault(e);
+    });
+
     map.on("click", function (e) {
       if (tool === "select") {
         if (draggingHandle) return;
         selected = null;
         reviewingSuggestionId = null;
         clearHandles();
-        clearSegmentAction();
         redrawLayers();
         renderForm();
         return;
