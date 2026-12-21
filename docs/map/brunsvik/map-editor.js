@@ -24,17 +24,210 @@
     var buildingsLayer = L.layerGroup().addTo(map);
     var draftLayer = L.layerGroup().addTo(map);
     var previewLayer = L.layerGroup().addTo(map);
+    var handlesLayer = L.layerGroup().addTo(map);
 
     var tool = "select"; // select | building | road
     var draftPoints = [];
     var draftLine = null;
     var selected = null; // { type, id }
     var reviewingSuggestionId = null;
+    var draggingHandle = false;
     var baselineBuildingIds = {};
     Object.keys(buildingsData).forEach(function (id) {
       baselineBuildingIds[id] = true;
     });
     map.doubleClickZoom.disable();
+
+    var vertexIcon = L.divIcon({
+      className: "leaflet-div-icon vertex-handle",
+      iconSize: [14, 14],
+      iconAnchor: [7, 7],
+    });
+    var midIcon = L.divIcon({
+      className: "leaflet-div-icon vertex-handle vertex-handle-mid",
+      iconSize: [10, 10],
+      iconAnchor: [5, 5],
+    });
+
+    function canEditSelectedGeometry() {
+      if (!selected) return false;
+      if (mode === "admin") return true;
+      if (reviewingSuggestionId) return true;
+      if (selected.type === "building" && !baselineBuildingIds[selected.id]) return true;
+      return false;
+    }
+
+    function clearHandles() {
+      handlesLayer.clearLayers();
+    }
+
+    function updatePointCountHint() {
+      var el = panel.querySelector("#ed-point-count");
+      if (!el || !selected) return;
+      if (selected.type === "building") {
+        var b = buildingsData[selected.id];
+        el.textContent = b ? String((b.shape || []).length) : "0";
+      } else if (selected.type === "road") {
+        var r = roadsData[selected.id];
+        var n = 0;
+        ((r && r.paths) || []).forEach(function (p) {
+          n += p.length;
+        });
+        el.textContent = String(n);
+      }
+    }
+
+    function renderHandles() {
+      clearHandles();
+      if (!selected || tool !== "select" || !canEditSelectedGeometry()) return;
+
+      function addVertex(latlng, onDrag, onDelete) {
+        var marker = L.marker(latlng, {
+          icon: vertexIcon,
+          draggable: true,
+          keyboard: false,
+          zIndexOffset: 1000,
+        }).addTo(handlesLayer);
+        marker.on("dragstart", function () {
+          draggingHandle = true;
+          map.dragging.disable();
+        });
+        marker.on("drag", function (e) {
+          onDrag(e.target.getLatLng(), false);
+        });
+        marker.on("dragend", function (e) {
+          onDrag(e.target.getLatLng(), true);
+          draggingHandle = false;
+          map.dragging.enable();
+          renderHandles();
+          updatePointCountHint();
+          setStatus("Shape updated — save to persist.");
+        });
+        marker.on("dblclick", function (e) {
+          L.DomEvent.stopPropagation(e);
+          L.DomEvent.preventDefault(e);
+          if (onDelete) onDelete();
+        });
+        marker.on("click", function (e) {
+          L.DomEvent.stopPropagation(e);
+        });
+        return marker;
+      }
+
+      function addMidpoint(a, b, ring, insertAt) {
+        var mid = L.latLng((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+        var marker = L.marker(mid, {
+          icon: midIcon,
+          draggable: true,
+          keyboard: false,
+          zIndexOffset: 900,
+        }).addTo(handlesLayer);
+        var liveIndex = null;
+        var suppressClick = false;
+
+        function ensureInserted(ll) {
+          if (liveIndex != null) {
+            ring[liveIndex] = [ll.lat, ll.lng];
+            return;
+          }
+          liveIndex = insertAt;
+          ring.splice(liveIndex, 0, [ll.lat, ll.lng]);
+        }
+
+        marker.on("dragstart", function () {
+          draggingHandle = true;
+          suppressClick = true;
+          map.dragging.disable();
+          ensureInserted(marker.getLatLng());
+          redrawLayers();
+        });
+        marker.on("drag", function (e) {
+          ensureInserted(e.target.getLatLng());
+          redrawLayers();
+        });
+        marker.on("dragend", function (e) {
+          ensureInserted(e.target.getLatLng());
+          draggingHandle = false;
+          map.dragging.enable();
+          renderHandles();
+          updatePointCountHint();
+          setStatus("Point added — save to persist.");
+          setTimeout(function () {
+            suppressClick = false;
+          }, 0);
+        });
+        marker.on("click", function (e) {
+          L.DomEvent.stopPropagation(e);
+          if (suppressClick || liveIndex != null) return;
+          ring.splice(insertAt, 0, [mid.lat, mid.lng]);
+          redrawLayers();
+          renderHandles();
+          updatePointCountHint();
+          setStatus("Point added — drag yellow handles to reshape. Save to persist.");
+        });
+      }
+
+      if (selected.type === "building") {
+        var bldg = buildingsData[selected.id];
+        if (!bldg || !bldg.shape || bldg.shape.length < 1) return;
+        var shape = bldg.shape;
+        shape.forEach(function (pt, i) {
+          addVertex(
+            L.latLng(pt[0], pt[1]),
+            function (ll) {
+              shape[i] = [ll.lat, ll.lng];
+              redrawLayers();
+            },
+            function () {
+              if (shape.length <= 3) {
+                setStatus("Buildings need at least 3 points.");
+                return;
+              }
+              shape.splice(i, 1);
+              redrawLayers();
+              renderHandles();
+              updatePointCountHint();
+              setStatus("Point removed — save to persist.");
+            }
+          );
+        });
+        for (var mi = 0; mi < shape.length; mi++) {
+          (function (idx) {
+            addMidpoint(shape[idx], shape[(idx + 1) % shape.length], shape, idx + 1);
+          })(mi);
+        }
+      } else if (selected.type === "road") {
+        var road = roadsData[selected.id];
+        if (!road || !road.paths) return;
+        road.paths.forEach(function (path) {
+          path.forEach(function (pt, i) {
+            addVertex(
+              L.latLng(pt[0], pt[1]),
+              function (ll) {
+                path[i] = [ll.lat, ll.lng];
+                redrawLayers();
+              },
+              function () {
+                if (path.length <= 2) {
+                  setStatus("Road paths need at least 2 points.");
+                  return;
+                }
+                path.splice(i, 1);
+                redrawLayers();
+                renderHandles();
+                updatePointCountHint();
+                setStatus("Point removed — save to persist.");
+              }
+            );
+          });
+          for (var rj = 0; rj < path.length - 1; rj++) {
+            (function (idx) {
+              addMidpoint(path[idx], path[idx + 1], path, idx + 1);
+            })(rj);
+          }
+        });
+      }
+    }
 
     function setStatus(msg) {
       if (statusEl) statusEl.textContent = msg || "";
@@ -199,25 +392,32 @@
     function setTool(next) {
       tool = next;
       clearDraft();
+      if (tool !== "select") clearHandles();
       panel.querySelectorAll("[data-tool]").forEach(function (btn) {
         btn.classList.toggle("active", btn.getAttribute("data-tool") === tool);
       });
       map.getContainer().style.cursor = tool === "select" ? "" : "crosshair";
       redrawLayers();
+      if (tool === "select" && selected) renderHandles();
       setStatus(
         tool === "building"
           ? "Click to place outline vertices. Enter or double-click to finish. Esc cancels."
           : tool === "road"
             ? "Click to place path points. Enter or double-click to finish. Esc cancels."
-            : "Select a feature on the map, or start drawing."
+            : selected && canEditSelectedGeometry()
+              ? "Drag yellow handles to reshape. Hollow midpoints add points. Double-click a handle to delete."
+              : "Select a feature on the map, or start drawing."
       );
     }
 
     function selectFeature(type, id) {
       selected = { type: type, id: id };
-      reviewingSuggestionId = reviewingSuggestionId; // keep if reviewing
       redrawLayers();
       renderForm();
+      renderHandles();
+      if (canEditSelectedGeometry()) {
+        setStatus("Drag yellow handles to reshape. Hollow midpoints add points. Double-click a handle to delete.");
+      }
     }
 
     function renderForm() {
@@ -255,7 +455,14 @@
           '<label>Secondary note<input id="ed-secondary" value="' +
           esc(b.secondaryText || "") +
           '" maxlength="200"></label>';
-        html += '<p class="muted">Outline points: ' + (b.shape || []).length + ". Re-draw to replace shape.</p>";
+        if (canEditSelectedGeometry()) {
+          html +=
+            '<p class="muted">Outline points: <span id="ed-point-count">' +
+            (b.shape || []).length +
+            "</span>. Drag yellow handles to reshape; hollow dots add points; double-click a handle to delete. Re-draw replaces the whole outline.</p>";
+        } else {
+          html += '<p class="muted">Outline points: ' + (b.shape || []).length + ".</p>";
+        }
         html += '<div class="editor-actions">';
         if (mode === "suggest") {
           if (baselineBuildingIds[selected.id]) {
@@ -280,15 +487,25 @@
         var r = roadsData[selected.id];
         if (!r) {
           selected = null;
+          clearHandles();
           panel.innerHTML = html + '<p class="muted">Missing road.</p>';
           wireTools();
           return;
         }
+        var roadPointCount = 0;
+        (r.paths || []).forEach(function (p) {
+          roadPointCount += p.length;
+        });
         html += "<h3>Road</h3>";
         html += '<label>Name<input id="ed-name" value="' + esc(r.name) + '" maxlength="120"></label>';
         html += '<label>Prefix (postcode)<input id="ed-prefix" value="' + esc(r.prefix || "") + '" maxlength="8"></label>';
         html += '<label>Color<input id="ed-color" type="color" value="' + esc(r.color || "#ff3838") + '"></label>';
-        html += '<p class="muted">Path segments: ' + (r.paths || []).length + ". Re-draw replaces the path.</p>";
+        html +=
+          '<p class="muted">Path points: <span id="ed-point-count">' +
+          roadPointCount +
+          "</span> across " +
+          (r.paths || []).length +
+          " segment(s). Drag yellow handles to reshape; hollow dots add points; double-click a handle to delete.</p>";
         html += '<div class="editor-actions">';
         html += '<button type="button" class="btn" id="ed-save">Save road</button>';
         html += '<button type="button" class="ghost danger" id="ed-delete">Delete</button>';
@@ -389,6 +606,7 @@
             }
             selected = null;
             reviewingSuggestionId = null;
+            clearHandles();
             redrawLayers();
             renderForm();
             setStatus("Deleted.");
@@ -434,6 +652,7 @@
             reviewingSuggestionId = null;
             redrawLayers();
             renderForm();
+            renderHandles();
             setStatus("Suggestion approved.");
             if (options.onSuggestionsChanged) options.onSuggestionsChanged();
           } catch (err) {
@@ -453,6 +672,7 @@
             }
             reviewingSuggestionId = null;
             selected = null;
+            clearHandles();
             redrawLayers();
             renderForm();
             setStatus("Suggestion denied.");
@@ -466,8 +686,10 @@
 
     map.on("click", function (e) {
       if (tool === "select") {
+        if (draggingHandle) return;
         selected = null;
         reviewingSuggestionId = null;
+        clearHandles();
         redrawLayers();
         renderForm();
         return;
