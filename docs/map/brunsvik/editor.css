@@ -1,0 +1,128 @@
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+.editor-layout {
+  display: flex;
+  height: 100vh;
+  background: #111;
+  color: #eee;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+#login-wrap {
+  min-height: 100vh;
+  margin: 0;
+  background: #111;
+  color: #eee;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 16px;
+  box-sizing: border-box;
+  overflow: auto;
+}
+#login-wrap a { color: #c5cdf5; }
+#login-card { margin: 0; width: 100%; }
+.editor-layout #map {
+  flex: 1;
+  height: 100%;
+  background: #111;
+  position: relative;
+}
+.editor-sidebar {
+  width: 360px;
+  max-width: 42vw;
+  background: #1a1a22;
+  border-left: 1px solid #333;
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.editor-sidebar h1 {
+  font-size: 1.15rem;
+  color: #c5cdf5;
+  margin: 0;
+}
+.editor-sidebar h2, .editor-sidebar h3 {
+  font-size: 0.95rem;
+  color: #aaa;
+  margin: 8px 0 4px;
+  border-bottom: 1px solid #333;
+  padding-bottom: 4px;
+}
+.editor-sidebar label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: #bbb;
+  margin-bottom: 8px;
+}
+.editor-sidebar input,
+.editor-sidebar select,
+.editor-sidebar textarea {
+  background: #121218;
+  border: 1px solid #444;
+  color: #fff;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: inherit;
+}
+.editor-sidebar textarea { min-height: 72px; resize: vertical; }
+.editor-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.tool-btn, .editor-actions .btn, .editor-actions .ghost, .sug-actions button {
+  background: #2a2a38;
+  border: 1px solid #444;
+  color: #eee;
+  border-radius: 6px;
+  padding: 7px 10px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+}
+.tool-btn.active, .editor-actions .btn {
+  background: #3b4caa;
+  border-color: #5a6ad0;
+}
+.tool-btn:hover, .editor-actions .btn:hover, .editor-actions .ghost:hover { filter: brightness(1.08); }
+.editor-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.editor-actions .danger, .ghost.danger { border-color: #a05050; color: #f0c0c0; }
+.muted { color: #777; font-size: 0.8rem; }
+#editor-status {
+  font-size: 0.8rem;
+  color: #9ad;
+  min-height: 1.2em;
+}
+.editor-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.editor-top a {
+  color: #c5cdf5;
+  text-decoration: none;
+  font-size: 0.85rem;
+}
+.suggestion-card {
+  background: #121218;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 8px;
+}
+.suggestion-card strong { display: block; margin-bottom: 4px; }
+.suggestion-card .meta { color: #888; font-size: 0.75rem; margin-bottom: 8px; }
+.sug-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.leaflet-image-layer { image-rendering: pixelated; image-rendering: crisp-edges; }
+#login-card {
+  max-width: 420px;
+  margin: 10vh auto;
+  background: #1a1a22;
+  border: 1px solid #333;
+  border-radius: 12px;
+  padding: 24px;
+}
+#login-card label { display: block; margin-bottom: 12px; }
+#login-card input { width: 100%; margin-top: 4px; }

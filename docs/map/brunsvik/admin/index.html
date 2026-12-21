@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Brunsvik map admin — Salerno</title>
+  <link rel="icon" href="/images/flag.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="../editor.css?v=9">
+</head>
+<body>
+  <div id="login-wrap">
+    <div id="login-card">
+      <h1>Brunsvik map admin</h1>
+      <p class="muted">Admin password required. The public map stays open without login.</p>
+      <form id="login-form">
+        <label>Password <input id="password" type="password" required autocomplete="current-password"></label>
+        <button class="btn tool-btn active" type="submit">Log in</button>
+      </form>
+      <p id="login-status" class="muted"></p>
+      <p><a href="/map/brunsvik/">← Public map</a> · <a href="/admin/">Site admin</a></p>
+    </div>
+  </div>
+
+  <div id="editor-wrap" class="editor-layout" hidden>
+    <div id="map"></div>
+    <aside class="editor-sidebar">
+      <div class="editor-top">
+        <div>
+          <h1>Map editor</h1>
+          <p class="muted">Draw/edit buildings &amp; roads. Saves live to the public map.</p>
+        </div>
+        <div>
+          <a href="/map/brunsvik/">Public</a><br>
+          <button type="button" class="ghost" id="logout-btn" style="margin-top:6px;">Log out</button>
+        </div>
+      </div>
+      <div id="editor-status"></div>
+      <div id="editor-panel"></div>
+      <h2>Suggestions</h2>
+      <div id="suggestions-list" class="muted">Loading…</div>
+    </aside>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/config.js?v=9"></script>
+  <script src="/js/auth.js?v=9"></script>
+  <script src="../map-seed.js?v=9"></script>
+  <script src="../map-core.js?v=9"></script>
+  <script src="../map-store.js?v=9"></script>
+  <script src="../map-editor.js?v=9"></script>
+  <script src="admin.js?v=9"></script>
+</body>
+</html>
