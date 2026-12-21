@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Laws &amp; Guides — Salerno</title>
+  <link rel="stylesheet" href="../style.css?v=6">
+</head>
+<body>
+  <div id="page" class="page" hidden>
+    <section class="page-section">
+      <p class="page-kicker">Laws &amp; Guides</p>
+      <h1>Rules and how-tos</h1>
+      <p class="lede">Summaries for citizens. Full detail can stay in Discord, CivWiki, or Salerno AI — this page is the human-readable index.</p>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="laws" role="tab" aria-selected="true">Laws</button>
+        <button type="button" class="tab-btn" data-tab="guides" role="tab" aria-selected="false">Guides</button>
+      </div>
+
+      <div id="tab-laws" class="tab-panel" role="tabpanel">
+        <div class="plain-block">
+          <h3>In-force law (placeholder)</h3>
+          <p>List current constitutions, codes, and pearling rules. Point to the authoritative Discord post or document.</p>
+        </div>
+        <div class="plain-block">
+          <h3>Citizenship &amp; land</h3>
+          <p>Who may build where, group permissions, and how disputes get resolved.</p>
+        </div>
+        <div class="plain-block">
+          <h3>Foreign relations</h3>
+          <p>Alliances, wars, and visitor expectations — short bullets until full text lands.</p>
+        </div>
+      </div>
+
+      <div id="tab-guides" class="tab-panel" hidden role="tabpanel">
+        <div class="plain-block">
+          <h3>New player guide</h3>
+          <p>First steps in Salerno: Discord, spawn route, starter gear, who to ping.</p>
+        </div>
+        <div class="plain-block">
+          <h3>Factories &amp; industry</h3>
+          <p>Where public factories are, what they make, and etiquette for queues.</p>
+        </div>
+        <div class="plain-block">
+          <h3>CivMC mechanics</h3>
+          <p>Prefer <a href="https://civmc.net/wiki" target="_blank" rel="noopener noreferrer">civmc.net/wiki</a> for server plugins; keep Salerno-specific notes here.</p>
+        </div>
+        <p><a class="btn" href="/ai/">Ask Salerno AI</a></p>
+      </div>
+    </section>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>window.SALERNO_PAGE = { id: "laws" };</script>
+  <script src="../config.js?v=6"></script>
+  <script src="../js/auth.js?v=6"></script>
+  <script src="../js/gate.js?v=6"></script>
+  <script src="../js/nav.js?v=6"></script>
+  <script src="../js/page.js?v=6"></script>
+  <script>
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.tab;
+        document.querySelectorAll(".tab-btn").forEach((b) => {
+          const on = b.dataset.tab === tab;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        document.getElementById("tab-laws").hidden = tab !== "laws";
+        document.getElementById("tab-guides").hidden = tab !== "guides";
+      });
+    });
+  </script>
+</body>
+</html>
