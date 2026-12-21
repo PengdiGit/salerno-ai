@@ -27,8 +27,183 @@ async function showView() {
 
   loginView.hidden = true;
   editorView.hidden = false;
-  await Promise.all([loadEntries(), loadImages()]);
+  await Promise.all([loadEntries(), loadImages(), loadEvents(), loadProfiles()]);
 }
+
+// ---------- site events
+let siteEvents = [];
+
+function toLocalInput(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
+
+function fromLocalInput(value) {
+  if (!value) return null;
+  // Treat datetime-local as UTC wall time for admin simplicity
+  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])).toISOString();
+}
+
+function resetEventForm() {
+  $("event-form").reset();
+  $("event-id").value = "";
+  $("event-sort").value = "0";
+  $("event-form-title").textContent = "Add a site event";
+  $("event-cancel").hidden = true;
+}
+
+async function loadEvents() {
+  const { data, error } = await sb
+    .from("site_events")
+    .select("id, title, body, starts_at, ends_at, status, location, discord_url, sort_key, updated_at")
+    .order("sort_key", { ascending: true })
+    .order("starts_at", { ascending: false, nullsFirst: false });
+  const list = $("events-list");
+  if (error) {
+    list.textContent = `Could not load events: ${error.message}`;
+    return;
+  }
+  siteEvents = data || [];
+  list.innerHTML = "";
+  if (!siteEvents.length) {
+    list.textContent = "No events yet.";
+    return;
+  }
+  for (const ev of siteEvents) {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.style.marginBottom = "10px";
+    const when = ev.starts_at ? new Date(ev.starts_at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "TBA";
+    card.innerHTML = `
+      <div class="entry-head">
+        <h3>${ev.title.replace(/</g, "&lt;")}</h3>
+        <span class="tag">${ev.status} · ${when}</span>
+      </div>
+      <pre>${(ev.body || "").replace(/</g, "&lt;")}</pre>
+    `;
+    const actions = document.createElement("div");
+    actions.className = "row";
+    actions.style.marginTop = "10px";
+    const edit = document.createElement("button");
+    edit.className = "ghost";
+    edit.type = "button";
+    edit.textContent = "Edit";
+    edit.onclick = () => startEventEdit(ev);
+    const del = document.createElement("button");
+    del.className = "btn danger";
+    del.type = "button";
+    del.textContent = "Delete";
+    del.onclick = async () => {
+      if (!confirm(`Delete event "${ev.title}"?`)) return;
+      const { error: delErr } = await sb.from("site_events").delete().eq("id", ev.id);
+      if (delErr) return alert(delErr.message);
+      await loadEvents();
+    };
+    actions.append(edit, del);
+    card.appendChild(actions);
+    list.appendChild(card);
+  }
+}
+
+function startEventEdit(ev) {
+  $("event-id").value = ev.id;
+  $("event-title").value = ev.title;
+  $("event-status").value = ev.status;
+  $("event-starts").value = toLocalInput(ev.starts_at);
+  $("event-ends").value = toLocalInput(ev.ends_at);
+  $("event-sort").value = String(ev.sort_key ?? 0);
+  $("event-location").value = ev.location || "";
+  $("event-discord").value = ev.discord_url || "";
+  $("event-body").value = ev.body || "";
+  $("event-form-title").textContent = `Editing event: ${ev.title}`;
+  $("event-cancel").hidden = false;
+  $("event-status-msg").textContent = "";
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+$("event-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const id = $("event-id").value;
+  const row = {
+    title: $("event-title").value.trim(),
+    body: $("event-body").value.trim(),
+    status: $("event-status").value,
+    starts_at: fromLocalInput($("event-starts").value),
+    ends_at: fromLocalInput($("event-ends").value),
+    location: $("event-location").value.trim(),
+    discord_url: $("event-discord").value.trim(),
+    sort_key: Number($("event-sort").value) || 0,
+    updated_at: new Date().toISOString(),
+  };
+  $("event-status-msg").textContent = "Saving...";
+  const { error } = id
+    ? await sb.from("site_events").update(row).eq("id", id)
+    : await sb.from("site_events").insert(row);
+  if (error) {
+    $("event-status-msg").textContent = `Error: ${error.message}`;
+    return;
+  }
+  $("event-status-msg").textContent = "Saved.";
+  resetEventForm();
+  await loadEvents();
+});
+
+$("event-cancel").addEventListener("click", () => {
+  resetEventForm();
+  $("event-status-msg").textContent = "";
+});
+
+// ---------- discord display names
+async function loadProfiles() {
+  const list = $("profiles-list");
+  const { data, error } = await sb
+    .from("discord_profiles")
+    .select("discord_user_id, display_name, updated_at")
+    .order("display_name");
+  if (error) {
+    list.textContent = `Could not load names: ${error.message}`;
+    return;
+  }
+  if (!data?.length) {
+    list.textContent = "No names cached yet.";
+    return;
+  }
+  list.innerHTML = `<table class="roster"><thead><tr><th>Name</th><th>Discord ID</th><th></th></tr></thead><tbody>${data
+    .map(
+      (p) =>
+        `<tr><td>${p.display_name.replace(/</g, "&lt;")}</td><td><code>${p.discord_user_id}</code></td><td><button type="button" class="ghost profile-edit" data-id="${p.discord_user_id}" data-name="${p.display_name.replace(/"/g, "&quot;")}">Edit</button></td></tr>`
+    )
+    .join("")}</tbody></table>`;
+  list.querySelectorAll(".profile-edit").forEach((btn) => {
+    btn.onclick = () => {
+      $("profile-id").value = btn.dataset.id;
+      $("profile-name").value = btn.dataset.name;
+    };
+  });
+}
+
+$("profile-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const row = {
+    discord_user_id: $("profile-id").value.trim(),
+    display_name: $("profile-name").value.trim(),
+    updated_at: new Date().toISOString(),
+  };
+  $("profile-status").textContent = "Saving...";
+  const { error } = await sb.from("discord_profiles").upsert(row);
+  if (error) {
+    $("profile-status").textContent = `Error: ${error.message}`;
+    return;
+  }
+  $("profile-status").textContent = "Saved.";
+  $("profile-form").reset();
+  await loadProfiles();
+});
 
 // ---------- images (Supabase Storage bucket "images")
 const bucket = sb.storage.from("images");

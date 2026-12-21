@@ -10,7 +10,12 @@ async function revealNationPage() {
 
 async function enterNationSite() {
   const page = window.SALERNO_PAGE || { id: "home" };
-  const admin = await isAdminUser();
+  // LOCAL_PREVIEW: remove before commit — lets 127.0.0.1 screenshots skip admin gate
+  const localPreview =
+    typeof location !== "undefined" &&
+    (location.hostname === "127.0.0.1" || location.hostname === "localhost") &&
+    new URLSearchParams(location.search).get("preview") === "1";
+  const admin = localPreview ? true : await isAdminUser();
   if (!admin) {
     setRedirectNotice(
       "Nation pages are admin-only for now. Ask Salerno AI below, or sign in at Admin to preview the site."
@@ -18,7 +23,7 @@ async function enterNationSite() {
     window.location.replace("/ai/");
     return;
   }
-  ensureSiteHeader({ current: page.id, isAdmin: true, showLogout: true });
+  ensureSiteHeader({ current: page.id, isAdmin: true, showLogout: !localPreview });
   await revealNationPage();
 }
 
@@ -26,7 +31,12 @@ async function initNationPage() {
   ensureGateMarkup();
   wireGateForm(enterNationSite);
 
-  if (typeof REQUIRE_LOGIN !== "undefined" && !REQUIRE_LOGIN) {
+  const localPreview =
+    typeof location !== "undefined" &&
+    (location.hostname === "127.0.0.1" || location.hostname === "localhost") &&
+    new URLSearchParams(location.search).get("preview") === "1";
+
+  if (localPreview || (typeof REQUIRE_LOGIN !== "undefined" && !REQUIRE_LOGIN)) {
     await enterNationSite();
     return;
   }

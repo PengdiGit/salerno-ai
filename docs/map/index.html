@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Maps — Salerno</title>
+  <link rel="icon" href="/images/flag.png">
+  <link rel="stylesheet" href="../style.css?v=8">
+</head>
+<body>
+  <div id="page" class="page" hidden>
+    <section class="page-section">
+      <p class="page-kicker">Maps</p>
+      <h1>Find your way</h1>
+      <p class="lede">Brunsvik has a detailed in-site map. Everywhere else uses CivInfo until we add more layers.</p>
+
+      <div class="split-list two">
+        <article class="plain-block">
+          <p class="meta">Capital</p>
+          <h3>Brunsvik</h3>
+          <p>Roads, buildings, and SABR postcodes on the city plan.</p>
+          <p><a class="btn" href="/map/brunsvik/">Open Brunsvik map</a></p>
+        </article>
+        <article class="plain-block">
+          <p class="meta">World</p>
+          <h3>CivInfo</h3>
+          <p>Server-wide claims and rails for the rest of Salerno and neighbours.</p>
+          <p><a class="btn" href="https://map.civinfo.net/" target="_blank" rel="noopener noreferrer">Open map.civinfo.net</a></p>
+        </article>
+      </div>
+    </section>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>window.SALERNO_PAGE = { id: "map" };</script>
+  <script src="../config.js?v=8"></script>
+  <script src="../js/auth.js?v=8"></script>
+  <script src="../js/gate.js?v=8"></script>
+  <script src="../js/nav.js?v=8"></script>
+  <script src="../js/page.js?v=8"></script>
+</body>
+</html>

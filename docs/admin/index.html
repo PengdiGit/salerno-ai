@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Salerno AI - Admin</title>
   <link rel="icon" href="/images/flag.png">
-  <link rel="stylesheet" href="../style.css?v=7">
+  <link rel="stylesheet" href="../style.css?v=8">
 </head>
 <body>
   <div class="admin-wrap">
@@ -15,7 +15,7 @@
         <span class="logo"><img class="logo-flag" src="/images/flag.png" alt="" width="40" height="40"></span>
         <div>
           <h1>Salerno AI admin</h1>
-          <p>Edit what the bot knows</p>
+          <p>Knowledge, images, and nation events</p>
         </div>
       </div>
       <div class="row">
@@ -35,6 +35,69 @@
     </section>
 
     <section id="editor-view" hidden>
+      <div class="card">
+        <h2 id="event-form-title">Add a site event</h2>
+        <p class="tag">Shows on the public Events page (admin-preview nation site for now).</p>
+        <form id="event-form">
+          <input type="hidden" id="event-id">
+          <div class="row">
+            <label class="grow">Title
+              <input id="event-title" required maxlength="200" placeholder="Boat race">
+            </label>
+            <label>Status
+              <select id="event-status">
+                <option value="upcoming">Upcoming</option>
+                <option value="past">Past</option>
+              </select>
+            </label>
+          </div>
+          <div class="row">
+            <label class="grow">Starts (UTC)
+              <input id="event-starts" type="datetime-local">
+            </label>
+            <label class="grow">Ends (UTC, optional)
+              <input id="event-ends" type="datetime-local">
+            </label>
+            <label>Sort key
+              <input id="event-sort" type="number" value="0" step="1">
+            </label>
+          </div>
+          <div class="row">
+            <label class="grow">Location
+              <input id="event-location" maxlength="200" placeholder="Brunsvik station">
+            </label>
+            <label class="grow">Discord URL
+              <input id="event-discord" type="url" placeholder="https://discord.com/channels/...">
+            </label>
+          </div>
+          <label>Body
+            <textarea id="event-body" maxlength="4000" placeholder="Short description for the site"></textarea>
+          </label>
+          <div class="row">
+            <button class="btn" type="submit">Save event</button>
+            <button class="ghost" type="button" id="event-cancel" hidden>Cancel edit</button>
+            <span id="event-status-msg" class="status"></span>
+          </div>
+        </form>
+        <div id="events-list" style="margin-top: 16px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Discord name cache</h2>
+        <p class="tag">Used on the Members page to resolve <code>&lt;@id&gt;</code> mentions from the Government Officials guide.</p>
+        <form id="profile-form" class="row">
+          <label class="grow">Discord user ID
+            <input id="profile-id" required pattern="[0-9]{5,}" placeholder="823178664061304852">
+          </label>
+          <label class="grow">Display name
+            <input id="profile-name" required maxlength="80" placeholder="Pengdi">
+          </label>
+          <button class="btn" type="submit">Save name</button>
+          <span id="profile-status" class="status"></span>
+        </form>
+        <div id="profiles-list" style="margin-top: 12px;"></div>
+      </div>
+
       <div class="card">
         <h2 id="form-title">Add an entry</h2>
         <form id="entry-form">
@@ -80,7 +143,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../config.js?v=7"></script>
-  <script src="admin.js?v=7"></script>
+  <script src="../config.js?v=8"></script>
+  <script src="admin.js?v=8"></script>
 </body>
 </html>

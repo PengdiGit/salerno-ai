@@ -221,6 +221,308 @@ a:hover { color: #8b98e8; }
 
 .hero .lede { font-size: 1.2rem; max-width: 32rem; }
 
+/* ---------- home (full-bleed hero + splash) */
+.home-body {
+  background: #080b14;
+}
+
+.page-home {
+  max-width: none;
+  padding: 0 0 64px;
+}
+
+.page-home .site-header {
+  max-width: 1100px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 20px;
+  padding-right: 20px;
+  margin-bottom: 0;
+  border-bottom-color: rgba(42, 53, 80, 0.65);
+  position: relative;
+  z-index: 5;
+}
+
+.home-hero {
+  position: relative;
+  min-height: min(92vh, 820px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  margin: 0;
+}
+
+.home-hero-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.home-hero-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 35%;
+  display: block;
+  transform: scale(1.04);
+  animation: home-kenburns 28s ease-out forwards;
+}
+
+.home-hero-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(180deg, rgba(8, 11, 20, 0.55) 0%, rgba(8, 11, 20, 0.2) 28%, rgba(8, 11, 20, 0.78) 72%, #080b14 100%),
+    linear-gradient(90deg, rgba(8, 11, 20, 0.55) 0%, transparent 45%);
+  pointer-events: none;
+}
+
+.home-hero-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 48px 20px 56px;
+  animation: home-rise 0.9s ease-out both;
+}
+
+.home-hero-flag {
+  width: clamp(64px, 10vw, 88px);
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  margin-bottom: 18px;
+  display: block;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+
+.home-brand {
+  font-family: var(--font-display);
+  font-size: clamp(3.6rem, 12vw, 6.5rem);
+  font-weight: 700;
+  line-height: 0.92;
+  margin: 0 0 14px;
+  letter-spacing: 0.02em;
+  color: #fff;
+  text-shadow: 0 2px 28px rgba(0, 0, 0, 0.45);
+}
+
+.home-motto {
+  margin: 0 0 12px;
+  color: #d4dbf5;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: clamp(1.1rem, 2.4vw, 1.35rem);
+  letter-spacing: 0.02em;
+}
+
+.home-lede {
+  margin: 0;
+  max-width: 28rem;
+  color: #c5cbe0;
+  font-size: 1.15rem;
+  line-height: 1.55;
+}
+
+.home-hero .cta-row .ghost {
+  background: rgba(8, 11, 20, 0.35);
+  border-color: rgba(197, 205, 245, 0.35);
+  color: #eef0f6;
+  padding: 8px 14px;
+  border-radius: 10px;
+}
+
+.home-hero .cta-row .ghost:hover {
+  border-color: #c5cdf5;
+  color: #fff;
+}
+
+.home-splash {
+  display: grid;
+  gap: 0;
+  max-width: 1100px;
+  margin: 8px auto 0;
+  padding: 0 20px;
+  align-items: stretch;
+}
+
+.home-splash-media {
+  overflow: hidden;
+  min-height: 280px;
+  animation: home-fade 1.1s ease 0.15s both;
+}
+
+.home-splash-media img {
+  width: 100%;
+  height: 100%;
+  min-height: 280px;
+  object-fit: cover;
+  object-position: center 55%;
+  display: block;
+  filter: saturate(1.05) contrast(1.04);
+}
+
+.home-splash-copy {
+  padding: 28px 0 8px;
+  animation: home-rise 0.85s ease 0.25s both;
+}
+
+.home-splash-copy h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.8rem, 3vw, 2.4rem);
+  font-weight: 600;
+  margin: 0 0 10px;
+}
+
+.home-splash-copy p {
+  margin: 0;
+  color: var(--muted);
+  max-width: 34rem;
+  line-height: 1.55;
+  font-size: 1.05rem;
+}
+
+.home-strip,
+.home-symbols {
+  max-width: 1100px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+.home-links {
+  display: grid;
+  gap: 0;
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.home-links a {
+  display: grid;
+  gap: 4px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border);
+  text-decoration: none;
+  color: inherit;
+  transition: background 0.2s ease, padding-left 0.25s ease;
+}
+
+.home-links a:hover {
+  padding-left: 8px;
+  background: linear-gradient(90deg, rgba(59, 76, 170, 0.12), transparent 60%);
+}
+
+.home-links strong {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.home-links a > span:last-child {
+  color: var(--muted);
+  font-size: 0.98rem;
+}
+
+.home-symbols .lede {
+  margin-bottom: 18px;
+}
+
+.symbol-row {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+
+.symbol-row img {
+  width: 72px;
+  height: 72px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.maltese-cross {
+  width: 56px;
+  height: 56px;
+  background: var(--flag);
+  position: relative;
+  clip-path: polygon(
+    35% 0%, 65% 0%, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0% 65%, 0% 35%, 35% 35%
+  );
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.15);
+}
+
+.symbol-ring {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 3px solid var(--flag);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: #fff;
+  background: radial-gradient(circle at 40% 35%, #4a5bb8, #2c3a85 70%);
+}
+
+.roster-section td {
+  color: #a8b3e8;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  padding-top: 18px;
+  border-bottom-color: transparent;
+}
+
+@keyframes home-kenburns {
+  from { transform: scale(1.04); }
+  to { transform: scale(1); }
+}
+
+@keyframes home-rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes home-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (min-width: 880px) {
+  .home-splash {
+    grid-template-columns: 1.35fr 1fr;
+    gap: 36px;
+    align-items: center;
+    margin-top: 28px;
+  }
+
+  .home-splash-copy {
+    padding: 12px 0;
+  }
+
+  .home-links {
+    grid-template-columns: 1fr 1fr;
+    gap: 0 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero-media img,
+  .home-hero-copy,
+  .home-splash-media,
+  .home-splash-copy {
+    animation: none !important;
+  }
+}
+
 .split-list {
   display: grid;
   gap: 18px;

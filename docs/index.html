@@ -5,30 +5,88 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Salerno — CivMC</title>
   <link rel="icon" href="/images/flag.png">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
-<body>
-  <div id="page" class="page" hidden>
-    <section class="hero">
-      <img class="hero-flag" src="/images/flag.png" alt="Flag of Salerno">
-      <p class="page-kicker">Kingdom of Salerno · CivMC</p>
-      <h1 class="hero-brand">Salerno</h1>
-      <p class="hero-motto">Fortitudo Eius Rempublicam Tenet</p>
-      <p class="lede">Empire of the Azure Sea — a newfriend-friendly kingdom on CivMC. Join on Discord, read the laws, or ask Salerno AI.</p>
-      <div class="cta-row">
-        <a class="btn" href="https://discord.gg/salerno" target="_blank" rel="noopener noreferrer">Join Discord</a>
-        <a class="ghost" href="/ai/">Ask Salerno AI</a>
-        <a class="ghost" href="/about/">About Salerno</a>
+<body class="home-body">
+  <div id="page" class="page page-home" hidden>
+    <section class="home-hero" aria-label="Salerno">
+      <div class="home-hero-media" role="img" aria-label="Brunsvik night sky with an airship">
+        <img src="/images/hero-brunsvik.jpg" alt="" width="1920" height="1080" fetchpriority="high">
+      </div>
+      <div class="home-hero-veil"></div>
+      <div class="home-hero-copy">
+        <img class="home-hero-flag" src="/images/flag.png" alt="Flag of Salerno" width="96" height="96">
+        <h1 class="home-brand">Salerno</h1>
+        <p class="home-motto">Fortitudo Eius Rempublicam Tenet</p>
+        <p class="home-lede">Empire of the Azure Sea — capital Brunsvik, open to newfriends on CivMC.</p>
+        <div class="cta-row">
+          <a class="btn" href="https://discord.gg/salerno" target="_blank" rel="noopener noreferrer">Join Discord</a>
+          <a class="ghost" href="/ai/">Ask Salerno AI</a>
+          <a class="ghost" href="/map/brunsvik/">Brunsvik map</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-splash" aria-label="Salerno station">
+      <div class="home-splash-media">
+        <img src="/images/splash-station.jpg" alt="Interior of the main Salerno railway station" width="1600" height="900" loading="lazy">
+      </div>
+      <div class="home-splash-copy">
+        <p class="page-kicker">Brunsvik</p>
+        <h2>Main station hall</h2>
+        <p>White stone, azure glass, and the national cross under the vault — the usual first stop after immigration.</p>
+        <div class="cta-row">
+          <a class="ghost" href="/about/">About Salerno</a>
+          <a class="ghost" href="/map/">Maps</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-strip page-section">
+      <p class="page-kicker">Explore</p>
+      <h2>Nation brief</h2>
+      <div class="home-links">
+        <a href="/events/">
+          <span class="meta">Calendar</span>
+          <strong>Events</strong>
+          <span>Workshops, races, and cabinet posts.</span>
+        </a>
+        <a href="/laws/">
+          <span class="meta">In force</span>
+          <strong>Laws</strong>
+          <span>Acts marked FS — IN FORCE from Discord.</span>
+        </a>
+        <a href="/members/">
+          <span class="meta">Parliament XXV</span>
+          <strong>Government</strong>
+          <span>Offices from the Discord officials guide.</span>
+        </a>
+        <a href="/map/">
+          <span class="meta">Cartography</span>
+          <strong>Maps</strong>
+          <span>Brunsvik in depth; CivInfo for the rest.</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="home-symbols page-section">
+      <p class="page-kicker">National Standards</p>
+      <h2>Official marks</h2>
+      <p class="lede">From the National Standards Act — azure field <code>#3B4CAA</code>, white Maltese cross, motto as above. Use the flag and cross on state surfaces; Greater / Lesser Coats of Arms and the State Seal where the Act requires.</p>
+      <div class="symbol-row" aria-hidden="true">
+        <img src="/images/flag.png" alt="" width="72" height="72">
+        <span class="maltese-cross"></span>
+        <span class="symbol-ring" title="State emblem motif">S</span>
       </div>
     </section>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>window.SALERNO_PAGE = { id: "home" };</script>
-  <script src="config.js?v=7"></script>
-  <script src="js/auth.js?v=7"></script>
-  <script src="js/gate.js?v=7"></script>
-  <script src="js/nav.js?v=7"></script>
-  <script src="js/page.js?v=7"></script>
+  <script src="config.js?v=8"></script>
+  <script src="js/auth.js?v=8"></script>
+  <script src="js/gate.js?v=8"></script>
+  <script src="js/nav.js?v=8"></script>
+  <script src="js/page.js?v=8"></script>
 </body>
 </html>
