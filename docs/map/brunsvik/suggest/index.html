@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Suggest a Brunsvik building — Salerno</title>
+  <link rel="icon" href="/images/flag.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="../editor.css?v=9">
+</head>
+<body>
+  <div class="editor-layout">
+    <div id="map"></div>
+    <aside class="editor-sidebar">
+      <div class="editor-top">
+        <div>
+          <h1>Suggest a building</h1>
+          <p class="muted">Public — no login. Outline a building, add details, submit for admin review.</p>
+        </div>
+        <a href="/map/brunsvik/">← Map</a>
+      </div>
+      <div id="editor-status"></div>
+      <div id="editor-panel"></div>
+    </aside>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/config.js?v=9"></script>
+  <script src="/js/auth.js?v=9"></script>
+  <script src="../map-seed.js?v=9"></script>
+  <script src="../map-core.js?v=9"></script>
+  <script src="../map-store.js?v=9"></script>
+  <script src="../map-editor.js?v=9"></script>
+  <script src="suggest.js?v=9"></script>
+</body>
+</html>
