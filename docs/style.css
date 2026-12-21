@@ -1,16 +1,19 @@
 @import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap");
 
 :root {
-  --bg: #12141a;
-  --bg-deep: #0c0e13;
-  --panel: #1b1e27;
-  --panel-2: #242836;
-  --border: #2f3445;
-  --text: #e8e6e1;
-  --muted: #9a9caa;
-  --accent: #d4a73c;
-  --accent-dark: #a9811f;
-  --user: #2d4a7a;
+  --bg: #0e1220;
+  --bg-deep: #080b14;
+  --panel: #151b2c;
+  --panel-2: #1c2438;
+  --border: #2a3550;
+  --text: #eef0f6;
+  --muted: #9aa3b8;
+  --flag: #3b4caa;
+  --accent: #3b4caa;
+  --accent-bright: #5a6ad0;
+  --accent-dark: #2c3a85;
+  --on-accent: #ffffff;
+  --user: #2a3f78;
   --error: #c0504d;
   --font-display: "Cormorant Garamond", Georgia, serif;
   --font-body: "Source Sans 3", "Segoe UI", sans-serif;
@@ -23,16 +26,16 @@ html, body {
   margin: 0;
   min-height: 100%;
   background:
-    radial-gradient(ellipse 90% 55% at 10% -10%, rgba(212, 167, 60, 0.14), transparent 55%),
-    radial-gradient(ellipse 70% 45% at 100% 0%, rgba(45, 74, 122, 0.18), transparent 50%),
-    linear-gradient(180deg, var(--bg-deep) 0%, var(--bg) 40%, #151821 100%);
+    radial-gradient(ellipse 90% 55% at 8% -8%, rgba(59, 76, 170, 0.28), transparent 55%),
+    radial-gradient(ellipse 70% 45% at 100% 0%, rgba(42, 58, 120, 0.22), transparent 50%),
+    linear-gradient(180deg, var(--bg-deep) 0%, var(--bg) 42%, #12182a 100%);
   background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-body);
 }
 
-a { color: var(--accent); }
-a:hover { color: #e6c26a; }
+a { color: var(--accent-bright); }
+a:hover { color: #8b98e8; }
 
 /* ---------- shared site chrome */
 .site-header {
@@ -88,8 +91,8 @@ a:hover { color: #e6c26a; }
 
 .site-nav a:hover { color: var(--text); }
 .site-nav a.active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+  color: #c5cdf5;
+  border-bottom-color: var(--accent-bright);
 }
 
 .site-actions { display: flex; gap: 8px; align-items: center; }
@@ -112,7 +115,7 @@ a:hover { color: #e6c26a; }
 
 .page-kicker {
   margin: 0 0 8px;
-  color: var(--accent);
+  color: #a8b3e8;
   font-size: 0.95rem;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -182,13 +185,22 @@ a:hover { color: #e6c26a; }
   inset: 8% -8% auto;
   height: 70%;
   background:
-    radial-gradient(circle at 30% 40%, rgba(212, 167, 60, 0.12), transparent 45%),
-    radial-gradient(circle at 70% 30%, rgba(90, 110, 150, 0.12), transparent 40%);
+    radial-gradient(circle at 28% 40%, rgba(59, 76, 170, 0.35), transparent 48%),
+    radial-gradient(circle at 72% 28%, rgba(90, 110, 180, 0.18), transparent 42%);
   pointer-events: none;
   z-index: 0;
 }
 
 .hero > * { position: relative; z-index: 1; }
+
+.hero-flag {
+  width: clamp(72px, 14vw, 110px);
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  margin-bottom: 18px;
+  display: block;
+}
 
 .hero-brand {
   font-family: var(--font-display);
@@ -197,6 +209,14 @@ a:hover { color: #e6c26a; }
   line-height: 0.95;
   margin: 0 0 16px;
   letter-spacing: 0.02em;
+}
+
+.hero-motto {
+  margin: 0 0 14px;
+  color: #a8b3e8;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 1.15rem;
 }
 
 .hero .lede { font-size: 1.2rem; max-width: 32rem; }
@@ -226,7 +246,7 @@ a:hover { color: #e6c26a; }
 .plain-block p { margin: 0 0 8px; color: var(--muted); }
 
 .meta {
-  color: var(--accent);
+  color: #a8b3e8;
   font-size: 0.85rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -256,8 +276,8 @@ a:hover { color: #e6c26a; }
 }
 
 .banner-notice {
-  background: rgba(212, 167, 60, 0.12);
-  border: 1px solid rgba(212, 167, 60, 0.35);
+  background: rgba(59, 76, 170, 0.18);
+  border: 1px solid rgba(90, 106, 208, 0.45);
   color: var(--text);
   padding: 10px 14px;
   border-radius: 10px;
@@ -320,11 +340,22 @@ a:hover { color: #e6c26a; }
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  background: var(--accent);
-  color: #1a1407;
+  background: var(--flag);
+  color: var(--on-accent);
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 1.35rem;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.logo img,
+.logo-flag {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  display: block;
+  border-radius: 10px;
 }
 
 button {
@@ -372,7 +403,7 @@ button.ghost:hover { color: var(--text); border-color: var(--muted); }
   padding: 12px;
   text-align: left;
 }
-.suggestion:hover { border-color: var(--accent); }
+.suggestion:hover { border-color: var(--accent-bright); }
 
 .msg { display: flex; }
 .msg.user { justify-content: flex-end; }
@@ -391,7 +422,7 @@ button.ghost:hover { color: var(--text); border-color: var(--muted); }
 .bubble p { margin: 0 0 8px; }
 .bubble p:last-child { margin-bottom: 0; }
 .bubble ul, .bubble ol { margin: 4px 0 8px; padding-left: 22px; }
-.bubble a { color: var(--accent); }
+.bubble a { color: var(--accent-bright); }
 .bubble code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
 .bubble pre { background: var(--panel-2); padding: 10px; border-radius: 8px; overflow-x: auto; }
 .bubble .img-link { display: block; margin: 8px 0; }
@@ -446,11 +477,11 @@ button.ghost:hover { color: var(--text); border-color: var(--muted); }
 
 #send-btn {
   background: var(--accent);
-  color: #1a1407;
+  color: var(--on-accent);
   font-weight: 600;
   padding: 0 18px;
 }
-#send-btn:hover { background: var(--accent-dark); }
+#send-btn:hover { background: var(--accent-bright); }
 #send-btn:disabled { opacity: 0.5; cursor: default; }
 
 .disclaimer {
@@ -494,9 +525,9 @@ button.ghost:hover { color: var(--text); border-color: var(--muted); }
 }
 .admin-wrap textarea { min-height: 160px; resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 0.9rem; }
 .admin-wrap label { font-size: 0.85rem; color: var(--muted); }
-.btn { background: var(--accent); color: #1a1407; font-weight: 600; padding: 8px 14px; border-radius: 10px; border: none; cursor: pointer; font: inherit; }
+.btn { background: var(--accent); color: var(--on-accent); font-weight: 600; padding: 8px 14px; border-radius: 10px; border: none; cursor: pointer; font: inherit; }
 .btn.danger { background: var(--error); color: white; }
-.btn:hover { background: var(--accent-dark); }
+.btn:hover { background: var(--accent-bright); }
 .btn.danger:hover { filter: brightness(1.05); }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row > .grow { flex: 1; }
