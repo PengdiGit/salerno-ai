@@ -55,6 +55,8 @@
       roadHitLayers.forEach(function (layer) {
         layer.setStyle({ weight: hitW });
       });
+      refreshHandleIcons();
+      if (selected && tool === "select" && canEditSelectedGeometry()) renderHandles();
     }
     var baselineBuildingIds = {};
     Object.keys(buildingsData).forEach(function (id) {
@@ -62,16 +64,33 @@
     });
     map.doubleClickZoom.disable();
 
-    var vertexIcon = L.divIcon({
-      className: "leaflet-div-icon vertex-handle",
-      iconSize: [14, 14],
-      iconAnchor: [7, 7],
-    });
-    var midIcon = L.divIcon({
-      className: "leaflet-div-icon vertex-handle vertex-handle-mid",
-      iconSize: [10, 10],
-      iconAnchor: [5, 5],
-    });
+    var vertexIcon = null;
+    var midIcon = null;
+
+    function handlePixelSize(kind) {
+      // Track visible road stroke so yellow squares stay readable at every zoom.
+      var roadPx = getScaledWeight(BASE_ROAD_SELECTED_WEIGHT);
+      var size = Math.round(roadPx + (kind === "mid" ? 2 : 6));
+      var min = kind === "mid" ? 12 : 16;
+      var max = kind === "mid" ? 32 : 40;
+      return Math.max(min, Math.min(max, size));
+    }
+
+    function refreshHandleIcons() {
+      var vs = handlePixelSize("vertex");
+      var ms = handlePixelSize("mid");
+      vertexIcon = L.divIcon({
+        className: "leaflet-div-icon vertex-handle",
+        iconSize: [vs, vs],
+        iconAnchor: [vs / 2, vs / 2],
+      });
+      midIcon = L.divIcon({
+        className: "leaflet-div-icon vertex-handle vertex-handle-mid",
+        iconSize: [ms, ms],
+        iconAnchor: [ms / 2, ms / 2],
+      });
+    }
+    refreshHandleIcons();
 
     function canEditSelectedGeometry() {
       if (!selected) return false;
@@ -101,47 +120,74 @@
       return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
     }
 
+    /** Find nearest edge across one path, or all paths when pathIndex is null. */
+    function findNearestEdge(road, clickLatLng, pathIndex) {
+      var best = null;
+      var bestDist = Infinity;
+      if (!road || !road.paths || !clickLatLng) return null;
+      var start = pathIndex == null ? 0 : pathIndex;
+      var end = pathIndex == null ? road.paths.length - 1 : pathIndex;
+      for (var pi = start; pi <= end; pi++) {
+        var path = road.paths[pi];
+        if (!path || path.length < 2) continue;
+        for (var ei = 0; ei < path.length - 1; ei++) {
+          var d = distToEdge(clickLatLng, path[ei], path[ei + 1]);
+          if (d < bestDist) {
+            bestDist = d;
+            best = { pathIndex: pi, edgeIndex: ei, dist: d };
+          }
+        }
+      }
+      return best;
+    }
+
     /**
-     * Right-click deletes the nearest *edge* on that path (not a whole paths[] entry).
+     * Right-click deletes one *edge* (point→point), not a whole paths[] entry.
      * Most roads are a single polyline of many points — "segment" means that edge.
      * Middle edges split the path in two; end edges trim a vertex.
+     * edgeIndex may be passed explicitly (e.g. from a midpoint handle).
      */
-    function deleteRoadSegment(roadId, pathIndex, clickLatLng) {
+    function deleteRoadSegment(roadId, pathIndex, clickLatLng, edgeIndex) {
       var road = roadsData[roadId];
-      if (!road || !road.paths || !road.paths[pathIndex]) return;
+      if (!road || !road.paths || !road.paths.length) return;
+
+      var targetPathIndex = pathIndex;
+      var targetEdge = edgeIndex;
+
+      if (targetEdge == null || targetPathIndex == null || !road.paths[targetPathIndex]) {
+        var nearest =
+          findNearestEdge(road, clickLatLng, targetPathIndex != null ? targetPathIndex : null) ||
+          findNearestEdge(road, clickLatLng, null);
+        if (!nearest) {
+          setStatus("No road segment under the cursor.");
+          return;
+        }
+        targetPathIndex = nearest.pathIndex;
+        targetEdge = nearest.edgeIndex;
+      }
+
       // Work on copies so a rejected delete doesn't mutate live data.
       var paths = road.paths.map(function (p) {
         return p.slice();
       });
-      var path = paths[pathIndex];
+      var path = paths[targetPathIndex];
       if (!path || path.length < 2) return;
-
-      var edgeIndex = 0;
-      var bestDist = Infinity;
-      if (clickLatLng) {
-        for (var i = 0; i < path.length - 1; i++) {
-          var d = distToEdge(clickLatLng, path[i], path[i + 1]);
-          if (d < bestDist) {
-            bestDist = d;
-            edgeIndex = i;
-          }
-        }
-      }
+      if (targetEdge < 0 || targetEdge > path.length - 2) targetEdge = 0;
 
       if (path.length === 2) {
         if (paths.length <= 1) {
           setStatus("That would remove the whole road — use Delete instead.");
           return;
         }
-        paths.splice(pathIndex, 1);
-      } else if (edgeIndex === 0) {
+        paths.splice(targetPathIndex, 1);
+      } else if (targetEdge === 0) {
         path.shift();
-      } else if (edgeIndex === path.length - 2) {
+      } else if (targetEdge === path.length - 2) {
         path.pop();
       } else {
-        var left = path.slice(0, edgeIndex + 1);
-        var right = path.slice(edgeIndex + 1);
-        paths.splice(pathIndex, 1, left, right);
+        var left = path.slice(0, targetEdge + 1);
+        var right = path.slice(targetEdge + 1);
+        paths.splice(targetPathIndex, 1, left, right);
       }
 
       paths = paths.filter(function (p) {
@@ -313,9 +359,9 @@
         if (!road || !road.paths) return;
         var roadId = selected.id;
         road.paths.forEach(function (path, pathIndex) {
-          function edgeDelete(ll) {
+          function edgeDelete(ll, edgeIndex) {
             if (!allowRoads) return;
-            deleteRoadSegment(roadId, pathIndex, ll);
+            deleteRoadSegment(roadId, pathIndex, ll, edgeIndex);
           }
           path.forEach(function (pt, i) {
             addVertex(
@@ -335,12 +381,17 @@
                 updatePointCountHint();
                 setStatus("Point removed — save to persist.");
               },
-              edgeDelete
+              function (ll) {
+                // Vertex sits on two edges — delete the nearer one.
+                edgeDelete(ll);
+              }
             );
           });
           for (var rj = 0; rj < path.length - 1; rj++) {
             (function (idx) {
-              addMidpoint(path[idx], path[idx + 1], path, idx + 1, edgeDelete);
+              addMidpoint(path[idx], path[idx + 1], path, idx + 1, function (ll) {
+                edgeDelete(ll, idx);
+              });
             })(rj);
           }
         });
