@@ -34,7 +34,28 @@
     var draggingHandle = false;
     var isCoarsePointer =
       typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
-    var roadHitWeight = isCoarsePointer ? 28 : 14;
+    var BASE_ROAD_WEIGHT = 3;
+    var BASE_ROAD_SELECTED_WEIGHT = 4;
+    var BASE_ROAD_HIT_WEIGHT = isCoarsePointer ? 28 : 14;
+    var roadLineLayers = [];
+    var roadHitLayers = [];
+
+    function getScaledWeight(baseWeight) {
+      // Keep road thickness constant in map space across zooms.
+      return baseWeight * Math.pow(2, map.getZoom());
+    }
+
+    function updateRoadWeights() {
+      var lineW = getScaledWeight(BASE_ROAD_WEIGHT);
+      var selW = getScaledWeight(BASE_ROAD_SELECTED_WEIGHT);
+      var hitW = getScaledWeight(BASE_ROAD_HIT_WEIGHT);
+      roadLineLayers.forEach(function (entry) {
+        entry.layer.setStyle({ weight: entry.selected ? selW : lineW });
+      });
+      roadHitLayers.forEach(function (layer) {
+        layer.setStyle({ weight: hitW });
+      });
+    }
     var baselineBuildingIds = {};
     Object.keys(buildingsData).forEach(function (id) {
       baselineBuildingIds[id] = true;
@@ -277,24 +298,31 @@
     function redrawLayers() {
       roadsLayer.clearLayers();
       buildingsLayer.clearLayers();
+      roadLineLayers = [];
+      roadHitLayers = [];
+      var lineW = getScaledWeight(BASE_ROAD_WEIGHT);
+      var selW = getScaledWeight(BASE_ROAD_SELECTED_WEIGHT);
+      var hitW = getScaledWeight(BASE_ROAD_HIT_WEIGHT);
       Object.keys(roadsData).forEach(function (id) {
         var road = roadsData[id];
         var roadSelected = selected && selected.type === "road" && selected.id === id;
         (road.paths || []).forEach(function (path, pathIndex) {
           var line = L.polyline(path, {
             color: road.color,
-            weight: roadSelected ? 4 : 3,
+            weight: roadSelected ? selW : lineW,
             opacity: roadSelected ? 1 : 0.75,
             interactive: false,
           }).addTo(roadsLayer);
+          roadLineLayers.push({ layer: line, selected: roadSelected });
 
           // Wider invisible hit target (extra-wide on phones)
           var hit = L.polyline(path, {
             stroke: true,
-            weight: roadHitWeight,
+            weight: hitW,
             opacity: 0,
             interactive: tool === "select",
           }).addTo(roadsLayer);
+          roadHitLayers.push(hit);
           hit.on("click", function (e) {
             if (tool !== "select") return;
             L.DomEvent.stopPropagation(e);
@@ -722,6 +750,8 @@
         };
       }
     }
+
+    map.on("zoomend", updateRoadWeights);
 
     map.on("contextmenu", function (e) {
       // Keep the native menu off the editor canvas (segment delete uses layer handlers).
