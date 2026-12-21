@@ -8,7 +8,7 @@ function ensureGateMarkup() {
   gate.innerHTML = `
     <form id="gate-form" class="card">
       <div class="brand">
-        <span class="logo">S</span>
+        <span class="logo"><img class="logo-flag" src="/images/flag.png" alt="" width="40" height="40"></span>
         <div>
           <h1>Salerno</h1>
           <p>Enter your Salernite login code</p>

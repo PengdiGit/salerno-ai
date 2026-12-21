@@ -20,7 +20,7 @@ function ensureSiteHeader({ current = "", isAdmin = false, showLogout = true } =
   const items = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
   header.innerHTML = `
     <a class="site-brand" href="${isAdmin ? "/" : "/ai/"}">
-      <span class="logo">S</span>
+      <span class="logo"><img class="logo-flag" src="/images/flag.png" alt="" width="40" height="40"></span>
       <div>
         <strong>Salerno</strong>
         <span>CivMC</span>
