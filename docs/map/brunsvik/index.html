@@ -306,6 +306,8 @@
 
     map.on('click', function () { clearHighlight(); });
 
+    // Base weights at zoom 0. Scale with 2^zoom so road thickness stays
+    // constant in map space (doesn't look thinner when you zoom in).
     const BASE_LINE_WEIGHT = 2.25;
     // Wider tap targets on phones / coarse pointers
     const BASE_HIT_WEIGHT =
@@ -313,8 +315,7 @@
     const BASE_HIGHLIGHT_WEIGHT = 4.5;
 
     function getScaledWeight(baseWeight) {
-      const zoom = map.getZoom();
-      return baseWeight * Math.pow(2, Math.max(0, zoom));
+      return baseWeight * Math.pow(2, map.getZoom());
     }
 
     function updateRoadWeights() {
