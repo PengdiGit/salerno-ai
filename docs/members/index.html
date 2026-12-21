@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Members — Salerno</title>
+  <link rel="stylesheet" href="../style.css?v=6">
+</head>
+<body>
+  <div id="page" class="page" hidden>
+    <section class="page-section">
+      <p class="page-kicker">Members</p>
+      <h1>Roster</h1>
+      <p class="lede">Placeholder ranks and names. Replace with the live roster when you’re ready — Discord sync is out of scope for v1.</p>
+
+      <h2>Leadership</h2>
+      <table class="roster">
+        <thead>
+          <tr><th>Name</th><th>Role</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>PlayerName</td><td>Head of Salerno</td><td>Placeholder</td></tr>
+          <tr><td>OtherPlayer</td><td>Deputy / minister</td><td>Placeholder</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Citizens</h2>
+      <table class="roster">
+        <thead>
+          <tr><th>Name</th><th>Rank</th><th>Focus</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>CitizenA</td><td>Citizen</td><td>Industry</td></tr>
+          <tr><td>CitizenB</td><td>Citizen</td><td>Builds</td></tr>
+          <tr><td>CitizenC</td><td>Citizen</td><td>Defense</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>window.SALERNO_PAGE = { id: "members" };</script>
+  <script src="../config.js?v=6"></script>
+  <script src="../js/auth.js?v=6"></script>
+  <script src="../js/gate.js?v=6"></script>
+  <script src="../js/nav.js?v=6"></script>
+  <script src="../js/page.js?v=6"></script>
+</body>
+</html>

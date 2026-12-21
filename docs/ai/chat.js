@@ -1,5 +1,4 @@
 const HISTORY_KEY = "salerno-ai-history";
-const CODE_KEY = "salerno-ai-login-code";
 const MAX_HISTORY = 12;
 
 const messagesEl = document.getElementById("messages");
@@ -9,10 +8,11 @@ const input = document.getElementById("input");
 const sendBtn = document.getElementById("send-btn");
 const gateEl = document.getElementById("gate");
 const appEl = document.getElementById("app");
-const logoutBtn = document.getElementById("logout-btn");
+const noticeEl = document.getElementById("notice");
 
 let history = loadHistory();
 let busy = false;
+let isAdmin = false;
 
 function loadHistory() {
   try {
@@ -25,18 +25,6 @@ function loadHistory() {
 
 function saveHistory() {
   sessionStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-MAX_HISTORY)));
-}
-
-function getCode() {
-  return (localStorage.getItem(CODE_KEY) || "").trim();
-}
-
-function setCode(code) {
-  localStorage.setItem(CODE_KEY, code.trim().toUpperCase());
-}
-
-function clearCode() {
-  localStorage.removeItem(CODE_KEY);
 }
 
 function renderMarkdown(text) {
@@ -136,7 +124,7 @@ async function ask(question) {
   let answer = "";
   let sources = [];
   try {
-    const code = getCode();
+    const code = getLoginCode();
     if (!code) {
       showGate("Enter your login code.");
       throw new Error("Missing login code.");
@@ -153,7 +141,7 @@ async function ask(question) {
     });
 
     if (res.status === 401 || res.status === 403) {
-      clearCode();
+      clearLoginCode();
       showGate("That login code is invalid or revoked.");
       throw new Error("Your login code was rejected. Enter a new one.");
     }
@@ -233,19 +221,34 @@ document.getElementById("clear-btn").addEventListener("click", () => {
   input.focus();
 });
 
-function showGate(message = "") {
+function showChatGate(message = "") {
   appEl.hidden = true;
   gateEl.hidden = false;
   document.getElementById("gate-status").textContent = message;
   document.getElementById("gate-password").focus();
 }
 
-function showApp() {
+async function showApp() {
   gateEl.hidden = true;
   appEl.hidden = false;
-  logoutBtn.hidden = !REQUIRE_LOGIN;
+  isAdmin = await isAdminUser();
+  ensureSiteHeader({
+    current: "ai",
+    isAdmin,
+    showLogout: typeof REQUIRE_LOGIN === "undefined" ? true : REQUIRE_LOGIN,
+  });
+  const notice = takeRedirectNotice();
+  if (notice) {
+    noticeEl.hidden = false;
+    noticeEl.textContent = notice;
+  } else {
+    noticeEl.hidden = true;
+  }
   input.focus();
 }
+
+// Prefer shared showGate name used by auth/nav logout
+window.showGate = showChatGate;
 
 document.getElementById("gate-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -253,26 +256,22 @@ document.getElementById("gate-form").addEventListener("submit", async (e) => {
   const status = document.getElementById("gate-status");
   const code = pw.value.trim().toUpperCase();
   status.textContent = "Checking...";
-  // Probe the chat endpoint with an empty-ish validation request via OPTIONS is not enough;
-  // store the code and open the app — first real ask will reject a bad code.
-  if (!/^SAL-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) {
+  if (!isValidCodeFormat(code)) {
     status.textContent = "Codes look like SAL-XXXX-XXXX.";
     return;
   }
-  setCode(code);
+  setLoginCode(code);
   pw.value = "";
-  showApp();
-});
-
-logoutBtn.addEventListener("click", () => {
-  clearCode();
-  showGate();
+  await showApp();
 });
 
 for (const m of history) addMessage(m.role, m.text);
 
-(() => {
-  if (!REQUIRE_LOGIN) return showApp();
-  if (getCode()) showApp();
-  else showGate();
+(async () => {
+  if (typeof REQUIRE_LOGIN !== "undefined" && !REQUIRE_LOGIN) {
+    await showApp();
+    return;
+  }
+  if (getLoginCode()) await showApp();
+  else showChatGate();
 })();
