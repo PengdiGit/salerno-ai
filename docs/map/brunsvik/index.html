@@ -205,18 +205,22 @@
     var IMG_W = 672, IMG_H = 544;
     // CivMC block coords of the NW corner of the map image (1px = 1 block).
     // X increases east (right), Z increases south (down the image).
+    // Leaflet CRS.Simple + imageOverlay([[0,0],[H,W]]) puts lat=0 at the image
+    // BOTTOM, so image-row from the top is (IMG_H - lat).
     const WORLD_ORIGIN = { x: -7664, z: 4464 };
     const bounds = [[0, 0], [IMG_H, IMG_W]];
     const MARKERS_KEY = 'brunsvik-map-markers-v1';
 
     function leafletToWorld(latlng) {
       const px = Math.floor(latlng.lng);
-      const py = Math.floor(latlng.lat);
+      const rowFromTop = IMG_H - latlng.lat;
+      const py = Math.floor(rowFromTop);
       return { x: WORLD_ORIGIN.x + px, z: WORLD_ORIGIN.z + py };
     }
 
     function worldToLeaflet(x, z) {
-      return L.latLng(z - WORLD_ORIGIN.z, x - WORLD_ORIGIN.x);
+      const rowFromTop = z - WORLD_ORIGIN.z;
+      return L.latLng(IMG_H - rowFromTop, x - WORLD_ORIGIN.x);
     }
 
     function formatCoords(c) {
