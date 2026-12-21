@@ -195,8 +195,8 @@
   <script src="/config.js?v=9"></script>
   <script src="/js/auth.js?v=9"></script>
   <script src="map-seed.js?v=9"></script>
-  <script src="map-core.js?v=9"></script>
-  <script src="map-store.js?v=9"></script>
+  <script src="map-core.js?v=18"></script>
+  <script src="map-store.js?v=18"></script>
   <script>
     const MARKERS_KEY = 'brunsvik-map-markers-v1';
     let roadsData = {};
@@ -248,12 +248,16 @@
         const b = buildingsData[id];
         const road = b.roadId ? roadsData[b.roadId] : null;
         const postcode = (road && b.streetNum) ? ('SABR ' + road.prefix + b.streetNum) : null;
+        const addressSub = postcode
+          || (road && b.streetNum ? ('#' + b.streetNum + ' ' + road.name) : null)
+          || (road ? road.name : null)
+          || (b.streetNum ? ('#' + b.streetNum) : null);
         searchIndex.push({
           type: 'building',
           id: id,
           label: b.name,
-          sub: postcode || 'Building',
-          search: (b.name + ' ' + (postcode || '')).toLowerCase()
+          sub: addressSub || 'Building',
+          search: (b.name + ' ' + (postcode || '') + ' ' + (road ? road.name : '') + ' ' + (b.streetNum || '')).toLowerCase()
         });
       }
     }
@@ -403,13 +407,21 @@
       const world = leafletToWorld(center);
 
       let addressHtml = `<div class="address-box">`;
-      if (road && bldg.streetNum) {
-        const postcode = 'SABR ' + road.prefix + bldg.streetNum;
-        addressHtml += `
-            <div><strong>Address:</strong> #${bldg.streetNum} ${road.name}</div>
-            ${bldg.secondaryText ? `<div style="font-size: 0.8em; color: #aaa;">${bldg.secondaryText}</div>` : ''}
-            <div><strong>Postcode:</strong> <span class="postcode">${postcode}</span></div>
-        `;
+      if (road || bldg.streetNum) {
+        var addressLine = road && bldg.streetNum
+          ? '#' + bldg.streetNum + ' ' + road.name
+          : road
+            ? road.name
+            : '#' + bldg.streetNum;
+        addressHtml += `<div><strong>Address:</strong> ${addressLine}</div>`;
+        if (bldg.secondaryText) {
+          addressHtml += `<div style="font-size: 0.8em; color: #aaa;">${bldg.secondaryText}</div>`;
+        }
+        if (road && bldg.streetNum) {
+          addressHtml += `<div><strong>Postcode:</strong> <span class="postcode">SABR ${road.prefix}${bldg.streetNum}</span></div>`;
+        } else if (road && !bldg.streetNum) {
+          addressHtml += `<div style="font-size: 0.8em; color: #888;">Add a street # in the map editor to generate a SABR postcode.</div>`;
+        }
       } else if (bldg.secondaryText) {
         addressHtml += `<div>${bldg.secondaryText}</div>`;
       }
