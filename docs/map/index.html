@@ -8,17 +8,31 @@
   <link rel="stylesheet" href="../style.css?v=8">
 </head>
 <body>
-  <div id="page" class="page" hidden>
+  <div class="page">
+    <header class="site-header">
+      <a class="site-brand" href="/map/brunsvik/">
+        <span class="logo"><img class="logo-flag" src="/images/flag.png" alt="" width="40" height="40"></span>
+        <div>
+          <strong>Salerno</strong>
+          <span>CivMC</span>
+        </div>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/map/brunsvik/" class="active">Brunsvik map</a>
+        <a href="/ai/">AI</a>
+      </nav>
+    </header>
+
     <section class="page-section">
       <p class="page-kicker">Maps</p>
       <h1>Find your way</h1>
-      <p class="lede">Brunsvik has a detailed in-site map. Everywhere else uses CivInfo until we add more layers.</p>
+      <p class="lede">Brunsvik has a detailed in-site map (public). Everywhere else uses CivInfo until we add more layers.</p>
 
       <div class="split-list two">
         <article class="plain-block">
-          <p class="meta">Capital</p>
+          <p class="meta">Capital · Public</p>
           <h3>Brunsvik</h3>
-          <p>Roads, buildings, and SABR postcodes on the city plan.</p>
+          <p>Roads, buildings, SABR postcodes, and CivMC coordinates.</p>
           <p><a class="btn" href="/map/brunsvik/">Open Brunsvik map</a></p>
         </article>
         <article class="plain-block">
@@ -30,13 +44,5 @@
       </div>
     </section>
   </div>
-
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script>window.SALERNO_PAGE = { id: "map" };</script>
-  <script src="../config.js?v=8"></script>
-  <script src="../js/auth.js?v=8"></script>
-  <script src="../js/gate.js?v=8"></script>
-  <script src="../js/nav.js?v=8"></script>
-  <script src="../js/page.js?v=8"></script>
 </body>
 </html>

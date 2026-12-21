@@ -92,11 +92,59 @@
     }
     .address-box div { margin-bottom: 4px; }
     .postcode { color: #5a6ad0; font-weight: bold; font-family: monospace; font-size: 1rem; }
+    .coords { font-family: ui-monospace, Consolas, monospace; color: #c5cdf5; }
+
+    #coord-hud {
+      position: absolute; left: 12px; bottom: 12px; z-index: 1000;
+      background: rgba(20, 20, 28, 0.92); border: 1px solid #333;
+      border-radius: 6px; padding: 6px 10px; font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.85rem; color: #eee; pointer-events: none; min-width: 140px;
+    }
+    #coord-hud span { color: #888; }
+
+    #ctx-menu {
+      position: absolute; z-index: 2000; min-width: 200px;
+      background: #1e1e28; border: 1px solid #444; border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5); padding: 6px; display: none;
+    }
+    #ctx-menu .ctx-coords {
+      padding: 8px 10px; font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.9rem; color: #c5cdf5; border-bottom: 1px solid #333; margin-bottom: 4px;
+    }
+    #ctx-menu button {
+      display: block; width: 100%; text-align: left; background: transparent;
+      border: none; color: #eee; padding: 8px 10px; border-radius: 6px;
+      cursor: pointer; font: inherit; font-size: 0.9rem;
+    }
+    #ctx-menu button:hover { background: #2d2d3d; }
+
+    .building-coord-label {
+      background: rgba(20, 20, 28, 0.85); color: #c5cdf5; border: 1px solid #3b4caa;
+      border-radius: 3px; font-family: ui-monospace, Consolas, monospace;
+      font-size: 10px; padding: 1px 4px; white-space: nowrap; box-shadow: none;
+    }
+    .building-coord-label::before { display: none; }
+
+    .user-marker-label {
+      background: #3b4caa; color: #fff; border: none; border-radius: 4px;
+      font-size: 11px; font-weight: 600; padding: 2px 6px; white-space: nowrap;
+    }
+    .user-marker-label::before { display: none; }
+
+    .marker-list { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .marker-list li {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px 10px; background: #2d2d2d; border-radius: 4px; font-size: 0.85rem;
+    }
+    .marker-list button {
+      background: transparent; border: 1px solid #555; color: #ccc; border-radius: 4px;
+      padding: 2px 8px; cursor: pointer; font-size: 0.75rem;
+    }
+    .marker-list button:hover { border-color: #c0504d; color: #fff; }
   </style>
 </head>
 <body>
 
-  
   <a class="map-back" href="/map/">← Maps</a>
 
   <div id="map">
@@ -104,13 +152,21 @@
       <input type="text" id="search-input" placeholder="Search roads, buildings, postcodes..." autocomplete="off">
       <div id="search-results"></div>
     </div>
+    <div id="coord-hud"><span>X</span> — <span>Z</span> —</div>
+  </div>
+
+  <div id="ctx-menu" role="menu" aria-hidden="true">
+    <div class="ctx-coords" id="ctx-coords">—, —</div>
+    <button type="button" data-act="copy">Copy coordinates</button>
+    <button type="button" data-act="link">Copy link</button>
+    <button type="button" data-act="mark">Place marker</button>
   </div>
 
   <div id="sidebar">
     <div id="info-panel">
       <h2>Brunsvik</h2>
       <p style="color:#888;font-size:0.8rem;margin-top:4px;">Kingdom of Salerno · CivMC</p>
-      <p style="color: #aaa; margin-top: 5px;">Click on a road or building on the map to view details.</p>
+      <p style="color: #aaa; margin-top: 5px;">Click a road or building for details. Right-click any block for coordinates.</p>
     </div>
 
     <h3>Layers</h3>
@@ -126,12 +182,77 @@
         <span>Road Labels</span>
       </label>
     </div>
+    <div class="layer-item">
+      <label>
+        <input type="checkbox" id="toggle-bldg-coords" checked>
+        <span>Building coords</span>
+      </label>
+    </div>
+    <div class="layer-item">
+      <label>
+        <input type="checkbox" id="toggle-markers" checked>
+        <span>My markers</span>
+      </label>
+    </div>
+
+    <h3>My markers</h3>
+    <p style="color:#777;font-size:0.75rem;">Local to this browser only (like civinfo personal markers).</p>
+    <ul id="marker-list" class="marker-list"></ul>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     var IMG_W = 672, IMG_H = 544;
+    // CivMC block coords of the NW corner of the map image (1px = 1 block).
+    // X increases east (right), Z increases south (down the image).
+    const WORLD_ORIGIN = { x: -7664, z: 4464 };
     const bounds = [[0, 0], [IMG_H, IMG_W]];
+    const MARKERS_KEY = 'brunsvik-map-markers-v1';
+
+    function leafletToWorld(latlng) {
+      const px = Math.floor(latlng.lng);
+      const py = Math.floor(latlng.lat);
+      return { x: WORLD_ORIGIN.x + px, z: WORLD_ORIGIN.z + py };
+    }
+
+    function worldToLeaflet(x, z) {
+      return L.latLng(z - WORLD_ORIGIN.z, x - WORLD_ORIGIN.x);
+    }
+
+    function formatCoords(c) {
+      return c.x + ', ' + c.z;
+    }
+
+    function shapeCenter(shape) {
+      var sy = 0, sx = 0;
+      for (var i = 0; i < shape.length; i++) {
+        sy += shape[i][0];
+        sx += shape[i][1];
+      }
+      return L.latLng(sy / shape.length, sx / shape.length);
+    }
+
+    function linkForWorld(x, z, zoom) {
+      var url = new URL(location.href);
+      url.searchParams.set('x', String(x));
+      url.searchParams.set('z', String(z));
+      url.searchParams.set('zoom', String(zoom != null ? zoom : Math.max(map.getZoom(), 2)));
+      return url.toString();
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (err) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); return true; }
+        finally { document.body.removeChild(ta); }
+      }
+    }
 
     let map = L.map('map', {
       crs: L.CRS.Simple,
@@ -145,13 +266,25 @@
     L.imageOverlay('brunsvikmap.png', bounds).addTo(map);
     map.fitBounds(bounds);
 
+    // Deep-link: ?x=&z=&zoom=
+    (function applyDeepLink() {
+      var params = new URLSearchParams(location.search);
+      if (!params.has('x') || !params.has('z')) return;
+      var x = Number(params.get('x'));
+      var z = Number(params.get('z'));
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      var zoom = Number(params.get('zoom'));
+      if (!Number.isFinite(zoom)) zoom = 3;
+      map.setView(worldToLeaflet(x, z), zoom);
+    })();
+
     var activeHighlight = null;
     var selectedRoadId = null;
 
     const defaultInfo = `
       <h2>Brunsvik</h2>
       <p style="color:#888;font-size:0.8rem;margin-top:4px;">Kingdom of Salerno · CivMC</p>
-      <p style="color: #aaa; margin-top: 5px;">Click on a road or building on the map to view details.</p>
+      <p style="color: #aaa; margin-top: 5px;">Click a road or building for details. Right-click any block for coordinates.</p>
     `;
 
     const roadsData = {
@@ -331,19 +464,23 @@
         map.panTo(buildingPolygons[id].getBounds().getCenter(), { animate: true });
       }
 
-      let addressHtml = '';
+      const center = shapeCenter(bldg.shape);
+      const world = leafletToWorld(center);
+
+      let addressHtml = `<div class="address-box">`;
       if (road && bldg.streetNum) {
         const postcode = 'SABR ' + road.prefix + bldg.streetNum;
-        addressHtml = `
-          <div class="address-box">
+        addressHtml += `
             <div><strong>Address:</strong> #${bldg.streetNum} ${road.name}</div>
             ${bldg.secondaryText ? `<div style="font-size: 0.8em; color: #aaa;">${bldg.secondaryText}</div>` : ''}
             <div><strong>Postcode:</strong> <span class="postcode">${postcode}</span></div>
-          </div>
         `;
       } else if (bldg.secondaryText) {
-        addressHtml = `<div class="address-box"><div>${bldg.secondaryText}</div></div>`;
+        addressHtml += `<div>${bldg.secondaryText}</div>`;
       }
+      addressHtml += `
+            <div><strong>Coords:</strong> <span class="coords">${formatCoords(world)}</span></div>
+          </div>`;
 
       document.getElementById('info-panel').innerHTML = `
         <span class="tag" style="background:${themeColor}; color:#000;">Building</span>
@@ -395,6 +532,18 @@
       else map.removeLayer(labelsLayerGroup);
     });
 
+    var buildingCoordsLayer = L.layerGroup().addTo(map);
+    document.getElementById('toggle-bldg-coords').addEventListener('change', function (e) {
+      if (e.target.checked) map.addLayer(buildingCoordsLayer);
+      else map.removeLayer(buildingCoordsLayer);
+    });
+
+    var markersLayer = L.layerGroup().addTo(map);
+    document.getElementById('toggle-markers').addEventListener('change', function (e) {
+      if (e.target.checked) map.addLayer(markersLayer);
+      else map.removeLayer(markersLayer);
+    });
+
     var buildingIds = Object.keys(buildingsData);
     for (var bi = 0; bi < buildingIds.length; bi++) {
       var bid = buildingIds[bi];
@@ -402,7 +551,149 @@
       var poly = L.polygon(bldg.shape, { stroke: false, fillOpacity: 0, interactive: true }).addTo(map);
       poly.on('click', (function (id) { return function (e) { selectBuilding(id, e); }; })(bid));
       buildingPolygons[bid] = poly;
+
+      var center = shapeCenter(bldg.shape);
+      var world = leafletToWorld(center);
+      L.tooltip({
+        permanent: true,
+        direction: 'center',
+        className: 'building-coord-label',
+        interactive: false
+      }).setContent(formatCoords(world)).setLatLng(center).addTo(buildingCoordsLayer);
     }
+
+    // ----- live cursor coords -----
+    var coordHud = document.getElementById('coord-hud');
+    map.on('mousemove', function (e) {
+      var c = leafletToWorld(e.latlng);
+      coordHud.innerHTML = '<span>X</span> ' + c.x + ' &nbsp; <span>Z</span> ' + c.z;
+    });
+
+    // ----- right-click context menu -----
+    var ctxMenu = document.getElementById('ctx-menu');
+    var ctxCoordsEl = document.getElementById('ctx-coords');
+    var ctxWorld = null;
+
+    function hideCtxMenu() {
+      ctxMenu.style.display = 'none';
+      ctxMenu.setAttribute('aria-hidden', 'true');
+      ctxWorld = null;
+    }
+
+    function showCtxMenu(clientX, clientY, world) {
+      ctxWorld = world;
+      ctxCoordsEl.textContent = formatCoords(world);
+      ctxMenu.style.display = 'block';
+      ctxMenu.setAttribute('aria-hidden', 'false');
+      var pad = 8;
+      var w = ctxMenu.offsetWidth;
+      var h = ctxMenu.offsetHeight;
+      var x = Math.min(clientX, window.innerWidth - w - pad);
+      var y = Math.min(clientY, window.innerHeight - h - pad);
+      ctxMenu.style.left = Math.max(pad, x) + 'px';
+      ctxMenu.style.top = Math.max(pad, y) + 'px';
+    }
+
+    map.on('contextmenu', function (e) {
+      L.DomEvent.preventDefault(e);
+      L.DomEvent.stopPropagation(e);
+      showCtxMenu(e.originalEvent.clientX, e.originalEvent.clientY, leafletToWorld(e.latlng));
+    });
+
+    document.addEventListener('click', function (e) {
+      if (!ctxMenu.contains(e.target)) hideCtxMenu();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') hideCtxMenu();
+    });
+
+    ctxMenu.addEventListener('click', async function (e) {
+      var btn = e.target.closest('button[data-act]');
+      if (!btn || !ctxWorld) return;
+      var act = btn.getAttribute('data-act');
+      if (act === 'copy') {
+        await copyText(formatCoords(ctxWorld));
+        btn.textContent = 'Copied';
+        setTimeout(function () { btn.textContent = 'Copy coordinates'; hideCtxMenu(); }, 700);
+      } else if (act === 'link') {
+        await copyText(linkForWorld(ctxWorld.x, ctxWorld.z));
+        btn.textContent = 'Link copied';
+        setTimeout(function () { btn.textContent = 'Copy link'; hideCtxMenu(); }, 700);
+      } else if (act === 'mark') {
+        addUserMarker(ctxWorld.x, ctxWorld.z);
+        hideCtxMenu();
+      }
+    });
+
+    // ----- local-only markers -----
+    function loadMarkers() {
+      try {
+        return JSON.parse(localStorage.getItem(MARKERS_KEY) || '[]');
+      } catch (err) {
+        return [];
+      }
+    }
+
+    function saveMarkers(list) {
+      localStorage.setItem(MARKERS_KEY, JSON.stringify(list));
+    }
+
+    function renderMarkers() {
+      markersLayer.clearLayers();
+      var list = loadMarkers();
+      var ul = document.getElementById('marker-list');
+      ul.innerHTML = '';
+      if (!list.length) {
+        ul.innerHTML = '<li style="color:#777;">None yet — right-click the map → Place marker.</li>';
+        return;
+      }
+      list.forEach(function (m) {
+        var ll = worldToLeaflet(m.x, m.z);
+        L.circleMarker(ll, {
+          radius: 6,
+          color: '#fff',
+          weight: 2,
+          fillColor: '#3b4caa',
+          fillOpacity: 1
+        }).addTo(markersLayer);
+        L.tooltip({
+          permanent: true,
+          direction: 'top',
+          offset: [0, -8],
+          className: 'user-marker-label',
+          interactive: false
+        }).setContent(formatCoords({ x: m.x, z: m.z })).setLatLng(ll).addTo(markersLayer);
+
+        var li = document.createElement('li');
+        li.innerHTML = '<span class="coords">' + formatCoords(m) + '</span>';
+        var go = document.createElement('button');
+        go.type = 'button';
+        go.textContent = 'Go';
+        go.onclick = function () { map.setView(ll, Math.max(map.getZoom(), 3)); };
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.textContent = 'Remove';
+        del.onclick = function () {
+          saveMarkers(loadMarkers().filter(function (item) { return item.id !== m.id; }));
+          renderMarkers();
+        };
+        var actions = document.createElement('span');
+        actions.style.display = 'flex';
+        actions.style.gap = '6px';
+        actions.append(go, del);
+        li.appendChild(actions);
+        ul.appendChild(li);
+      });
+    }
+
+    function addUserMarker(x, z) {
+      var list = loadMarkers();
+      list.push({ id: 'm_' + Date.now().toString(36), x: x, z: z });
+      saveMarkers(list);
+      renderMarkers();
+    }
+
+    renderMarkers();
 
     const searchInput = document.getElementById('search-input');
     const searchResultsEl = document.getElementById('search-results');
@@ -413,8 +704,27 @@
     }
 
     function renderSearchResults(query) {
-      const q = query.trim().toLowerCase();
+      const raw = query.trim();
+      const q = raw.toLowerCase();
       if (!q) { closeSearchResults(); return; }
+
+      // Jump to "x, z" or "x z"
+      var coordMatch = raw.match(/^(-?\d+)\s*[, ]\s*(-?\d+)$/);
+      if (coordMatch) {
+        var wx = Number(coordMatch[1]);
+        var wz = Number(coordMatch[2]);
+        searchResultsEl.innerHTML =
+          '<div class="search-result-item" data-coord="1">' +
+          '<span class="sr-name">Go to ' + wx + ', ' + wz + '</span>' +
+          '<span class="sr-sub">Coords</span></div>';
+        searchResultsEl.style.display = 'block';
+        searchResultsEl.querySelector('.search-result-item').onclick = function () {
+          map.setView(worldToLeaflet(wx, wz), Math.max(map.getZoom(), 3));
+          searchInput.value = wx + ', ' + wz;
+          closeSearchResults();
+        };
+        return;
+      }
 
       const matches = searchIndex.filter(item => item.search.includes(q)).slice(0, 8);
 
