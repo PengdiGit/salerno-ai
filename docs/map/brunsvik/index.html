@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Brunsvik Map — Salerno</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
@@ -306,7 +307,9 @@
     map.on('click', function () { clearHighlight(); });
 
     const BASE_LINE_WEIGHT = 2.25;
-    const BASE_HIT_WEIGHT = 11;
+    // Wider tap targets on phones / coarse pointers
+    const BASE_HIT_WEIGHT =
+      (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) ? 26 : 11;
     const BASE_HIGHLIGHT_WEIGHT = 4.5;
 
     function getScaledWeight(baseWeight) {
