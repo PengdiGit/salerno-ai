@@ -4,7 +4,7 @@ const NAV_ITEMS = [
   { id: "events", label: "Events", href: "/events/", adminOnly: true },
   { id: "members", label: "Members", href: "/members/", adminOnly: true },
   { id: "laws", label: "Laws", href: "/laws/", adminOnly: true },
-  { id: "map", label: "Maps", href: "/map/", adminOnly: true },
+  { id: "map", label: "Map", href: "/map/brunsvik/", adminOnly: false },
   { id: "ai", label: "AI", href: "/ai/", adminOnly: false },
 ];
 
