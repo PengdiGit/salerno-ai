@@ -122,6 +122,12 @@ function expandQueryWords(q: Set<string>): Set<string> {
   if (q.has("rank") || q.has("ranks") || q.has("ranking") || q.has("citizen") || q.has("citizenship")) {
     add("rank", "ranks", "citizen", "citizenship", "nationality", "resident", "points");
   }
+  if (q.has("compact") || q.has("compacting") || q.has("compacted") || q.has("compactor") || q.has("crate") || q.has("crates")) {
+    add("compact", "compacting", "compacted", "compactor", "crate", "crates", "carpentry", "factory", "factories", "brunsvik");
+  }
+  if (q.has("factory") || q.has("factories") || q.has("factorymod")) {
+    add("factory", "factories", "factorymod", "compact", "compactor", "crate", "brunsvik");
+  }
   return out;
 }
 
@@ -244,8 +250,18 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
 
   const salernoAsk = isSalernoSpecificQuestion(question);
   const civAsk = isGeneralCivMechanicsQuestion(question);
-  if (civAsk && !salernoAsk) {
+  const localFactoryAsk = /\b(compact|compactor|crate|crates|factory|factories|carpentry|\/fm)\b/i.test(question);
+  if (civAsk && !salernoAsk && !localFactoryAsk) {
     trusted = trusted.filter((r) => r.category === "civwiki");
+    if (!trusted.length) return [];
+  }
+  if (civAsk && !salernoAsk && localFactoryAsk) {
+    trusted = trusted.filter(
+      (r) =>
+        r.category === "civwiki" ||
+        (r.category === "salerno-guides" &&
+          /factory|compact|compactor|crate|exchange|brunsvik/i.test(`${r.title}\n${r.content.slice(0, 4000)}`)),
+    );
     if (!trusted.length) return [];
   }
 
@@ -290,10 +306,17 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
         }
       }
       if (civAsk && row.category === "civwiki") score += 50;
+      if (localFactoryAsk && /compact|compactor|crate/i.test(`${title}\n${bodySlice.slice(0, 1500)}`)) score += 45;
+      if (localFactoryAsk && /factories?\s*-?\s*producing|public factor/i.test(title + bodySlice.slice(0, 800))) score += 40;
+      if (localFactoryAsk && /-7197|factory building|his majesty'?s avenue/i.test(bodySlice)) score += 25;
       if (civAsk && row.category.startsWith("salerno")) {
-        // Keep Salerno guides out of pure mechanics answers unless they clearly have local detail.
-        if (salernoAsk && /brunsvik|public factory|salerno.*(factory|snitch|bastion)|factory.*(brunsvik|salerno)/i.test(bodySlice)) {
-          score += 8;
+        if (
+          (salernoAsk || localFactoryAsk) &&
+          /brunsvik|public factory|compact|compactor|factory building|salerno.*(factory|snitch|bastion)|factory.*(brunsvik|salerno)/i.test(
+            bodySlice,
+          )
+        ) {
+          score += localFactoryAsk ? 30 : 8;
         } else {
           score = Math.max(0, score - 20);
         }
@@ -364,8 +387,9 @@ Trust & rumors (important):
 Facts (only when they ask for information):
 - Source pick (critical):
   - Pure Salerno (ranks, citizenship, contributions, housing, jobs, immigration, local coords, laws, government) → Salerno guides + in-force law. Cite the new player guides forum (${NEW_PLAYER_GUIDE_LINK}) and/or the specific guide Discord link, plus law links when legal/rank/citizenship rules apply.
-  - Pure CivMC mechanics (how factories / NameLayer / Citadel / pearling / snitches / bastions / compacting / XP / RB work anywhere on the server) → **official CivMC wiki** (civmc.net/wiki and the specific plugin pages in the knowledge base). Do NOT lead with or cite the Salerno new-player guide for these.
-  - Mixed (e.g. "where are Salerno's public factories" or "how do I reinforce my house in Brunsvik") → wiki for the mechanics + Salerno guides for local places/policy. Cite both when both apply.
+  - Pure CivMC mechanics (NameLayer / Citadel / pearling / snitches / bastions / XP / RB, etc.) → **official CivMC wiki** (civmc.net/wiki). Do NOT lead with the Salerno new-player guide for these.
+  - Mixed / factories & compacting → wiki mechanics + Salerno factory guides for Brunsvik public factories. Cite both.
+- **Compacting / factories (must be complete):** include Compactor + Carpentry crates, stick/charcoal steps (1 stack + 1 crate), what CS means, and Brunsvik public factory near **-7197, 4709** / His Majesty's Avenue when the KB has it. No vague one-liners.
 - For Salerno (government, people, laws, cities, buildings, shops, history, local coords, contributions, ranks, jobs, housing, joining), answer ONLY from the knowledge base below or the info pages provided. If it is not there, say you don't know and suggest asking Salerno staff. Never invent names, leaders, coordinates or prices.
 - For Salerno factual questions: give the complete practical answer — exact steps, bot commands, coords, channel links, thresholds, and procedures when they appear in the knowledge base. Do NOT stop at a vague overview when specifics exist.
 - Prefer civmc.net/wiki plugin pages over civwiki.org for current CivMC plugin mechanics. civwiki.org is for broader Civ history/lore across servers.
