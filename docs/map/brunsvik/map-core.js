@@ -21,6 +21,15 @@
     return c.x + ", " + c.z;
   }
 
+  /** Snap to integer image pixels (block corners; 1px = 1 block). */
+  function snapLatLng(latlng) {
+    return L.latLng(Math.round(latlng.lat), Math.round(latlng.lng));
+  }
+
+  function snapPoint(pt) {
+    return [Math.round(pt[0]), Math.round(pt[1])];
+  }
+
   function shapeCenter(shape) {
     var sy = 0;
     var sx = 0;
@@ -122,6 +131,8 @@
     leafletToWorld: leafletToWorld,
     worldToLeaflet: worldToLeaflet,
     formatCoords: formatCoords,
+    snapLatLng: snapLatLng,
+    snapPoint: snapPoint,
     shapeCenter: shapeCenter,
     slugify: slugify,
     createMap: createMap,

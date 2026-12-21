@@ -229,7 +229,7 @@
       clearHandles();
       if (!selected || tool !== "select" || !canEditSelectedGeometry()) return;
 
-      function addVertex(latlng, onDrag, onDelete, onContextMenu) {
+      function addVertex(latlng, onDrag, onDelete, onContextMenu, snapOnEnd) {
         var marker = L.marker(latlng, {
           icon: vertexIcon,
           draggable: true,
@@ -244,12 +244,17 @@
           onDrag(e.target.getLatLng(), false);
         });
         marker.on("dragend", function (e) {
-          onDrag(e.target.getLatLng(), true);
+          var ll = e.target.getLatLng();
+          if (snapOnEnd) {
+            ll = BrunsvikMapCore.snapLatLng(ll);
+            marker.setLatLng(ll);
+          }
+          onDrag(ll, true);
           draggingHandle = false;
           map.dragging.enable();
           renderHandles();
           updatePointCountHint();
-          setStatus("Shape updated — save to persist.");
+          setStatus(snapOnEnd ? "Snapped to block corner — save to persist." : "Shape updated — save to persist.");
         });
         marker.on("dblclick", function (e) {
           L.DomEvent.stopPropagation(e);
@@ -267,8 +272,9 @@
         return marker;
       }
 
-      function addMidpoint(a, b, ring, insertAt, onContextMenu) {
+      function addMidpoint(a, b, ring, insertAt, onContextMenu, snapOnEnd) {
         var mid = L.latLng((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+        if (snapOnEnd) mid = BrunsvikMapCore.snapLatLng(mid);
         var marker = L.marker(mid, {
           icon: midIcon,
           draggable: true,
@@ -279,6 +285,7 @@
         var suppressClick = false;
 
         function ensureInserted(ll) {
+          if (snapOnEnd) ll = BrunsvikMapCore.snapLatLng(ll);
           if (liveIndex != null) {
             ring[liveIndex] = [ll.lat, ll.lng];
             return;
@@ -292,19 +299,40 @@
           suppressClick = true;
           map.dragging.disable();
           ensureInserted(marker.getLatLng());
+          // During drag don't snap yet — free move until release
+          if (liveIndex != null) {
+            var free = marker.getLatLng();
+            ring[liveIndex] = [free.lat, free.lng];
+          }
           redrawLayers();
         });
         marker.on("drag", function (e) {
-          ensureInserted(e.target.getLatLng());
+          var free = e.target.getLatLng();
+          if (liveIndex == null) {
+            liveIndex = insertAt;
+            ring.splice(liveIndex, 0, [free.lat, free.lng]);
+          } else {
+            ring[liveIndex] = [free.lat, free.lng];
+          }
           redrawLayers();
         });
         marker.on("dragend", function (e) {
-          ensureInserted(e.target.getLatLng());
+          var ll = e.target.getLatLng();
+          if (snapOnEnd) {
+            ll = BrunsvikMapCore.snapLatLng(ll);
+            marker.setLatLng(ll);
+          }
+          if (liveIndex == null) {
+            liveIndex = insertAt;
+            ring.splice(liveIndex, 0, [ll.lat, ll.lng]);
+          } else {
+            ring[liveIndex] = [ll.lat, ll.lng];
+          }
           draggingHandle = false;
           map.dragging.enable();
           renderHandles();
           updatePointCountHint();
-          setStatus("Point added — save to persist.");
+          setStatus(snapOnEnd ? "Snapped to block corner — save to persist." : "Point added — save to persist.");
           setTimeout(function () {
             suppressClick = false;
           }, 0);
@@ -312,7 +340,8 @@
         marker.on("click", function (e) {
           L.DomEvent.stopPropagation(e);
           if (suppressClick || liveIndex != null) return;
-          ring.splice(insertAt, 0, [mid.lat, mid.lng]);
+          var pt = snapOnEnd ? BrunsvikMapCore.snapLatLng(mid) : mid;
+          ring.splice(insertAt, 0, [pt.lat, pt.lng]);
           redrawLayers();
           renderHandles();
           updatePointCountHint();
@@ -346,12 +375,14 @@
               renderHandles();
               updatePointCountHint();
               setStatus("Point removed — save to persist.");
-            }
+            },
+            null,
+            true // snap to block corners on release
           );
         });
         for (var mi = 0; mi < shape.length; mi++) {
           (function (idx) {
-            addMidpoint(shape[idx], shape[(idx + 1) % shape.length], shape, idx + 1);
+            addMidpoint(shape[idx], shape[(idx + 1) % shape.length], shape, idx + 1, null, true);
           })(mi);
         }
       } else if (selected.type === "road") {
@@ -511,7 +542,8 @@
       if (pendingReplace && tool === pendingReplace.type) {
         if (tool === "building" && draftPoints.length >= 3) {
           var repShape = draftPoints.map(function (ll) {
-            return [ll.lat, ll.lng];
+            var s = BrunsvikMapCore.snapLatLng(ll);
+            return [s.lat, s.lng];
           });
           if (buildingsData[pendingReplace.id]) buildingsData[pendingReplace.id].shape = repShape;
           clearDraft();
@@ -542,7 +574,8 @@
           return;
         }
         var shape = draftPoints.map(function (ll) {
-          return [ll.lat, ll.lng];
+          var s = BrunsvikMapCore.snapLatLng(ll);
+          return [s.lat, s.lng];
         });
         var id = BrunsvikMapCore.slugify("building", "bldg");
         buildingsData[id] = {
@@ -895,7 +928,7 @@
         renderForm();
         return;
       }
-      draftPoints.push(e.latlng);
+      draftPoints.push(tool === "building" ? BrunsvikMapCore.snapLatLng(e.latlng) : e.latlng);
       renderDraft();
     });
 
