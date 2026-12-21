@@ -126,20 +126,9 @@
         <span>Road Labels</span>
       </label>
     </div>
-    <div class="layer-item">
-      <label>
-        <input type="checkbox" id="toggle-draft" checked>
-        <span>Draft outlines</span>
-      </label>
-    </div>
-    <p style="color:#777;font-size:0.75rem;margin-top:4px;">
-      Magenta draft footprints are approximate auto-outlines (addresses only).
-      Uncheck to hide, or remove <code>buildings-auto.js</code> to revert.
-    </p>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="buildings-auto.js" onerror="window.BRUNSVIK_AUTO_BUILDINGS=[]"></script>
   <script>
     var IMG_W = 672, IMG_H = 544;
     const bounds = [[0, 0], [IMG_H, IMG_W]];
@@ -219,20 +208,6 @@
       bldg_p4r4d0x3: { name: "P4R4D0X3's House", roadId: 'road_grove_square', streetNum: 10, shape: [[308,337],[311,337],[311,338],[312,338],[312,337],[315,337],[315,335],[322,335],[322,326],[315,326],[315,325],[308,325]] },
       bldg_nohaxjustparker: { name: "NoHaxJustParker's House", roadId: 'road_sunrise_street', streetNum: 5, shape: [[328,543],[317,543],[317,527],[328,527]] }
     };
-
-    // Merge draft auto-outlines (reversible: delete buildings-auto.js)
-    if (Array.isArray(window.BRUNSVIK_AUTO_BUILDINGS)) {
-      window.BRUNSVIK_AUTO_BUILDINGS.forEach(function (b) {
-        if (!b || !b.id || buildingsData[b.id]) return;
-        buildingsData[b.id] = {
-          name: b.name || "Building (unlabeled)",
-          roadId: b.roadId || null,
-          streetNum: b.streetNum || null,
-          shape: b.shape,
-          auto: true
-        };
-      });
-    }
 
     const roadLayers = {};
     const buildingPolygons = {};
@@ -370,11 +345,8 @@
         addressHtml = `<div class="address-box"><div>${bldg.secondaryText}</div></div>`;
       }
 
-      const draftTag = bldg.auto
-        ? `<span class="tag" style="background:#ff2d95; color:#fff; margin-left:6px;">Draft</span>`
-        : '';
       document.getElementById('info-panel').innerHTML = `
-        <span class="tag" style="background:${themeColor}; color:#000;">Building</span>${draftTag}
+        <span class="tag" style="background:${themeColor}; color:#000;">Building</span>
         <h2>${bldg.name}</h2>
         ${addressHtml}
       `;
@@ -423,30 +395,11 @@
       else map.removeLayer(labelsLayerGroup);
     });
 
-    var draftLayerGroup = L.layerGroup().addTo(map);
-    document.getElementById('toggle-draft').addEventListener('change', function (e) {
-      if (e.target.checked) {
-        map.addLayer(draftLayerGroup);
-      } else {
-        map.removeLayer(draftLayerGroup);
-        if (selectedRoadId === null && activeHighlight) {
-          // If a draft building is selected, clear its highlight when hiding drafts
-          clearHighlight();
-        }
-      }
-    });
-
     var buildingIds = Object.keys(buildingsData);
     for (var bi = 0; bi < buildingIds.length; bi++) {
       var bid = buildingIds[bi];
       var bldg = buildingsData[bid];
-      var isDraft = !!bldg.auto;
-      var poly = L.polygon(bldg.shape, isDraft
-        ? { color: '#ff2d95', weight: 1.5, fillColor: '#ff2d95', fillOpacity: 0.12, interactive: true }
-        : { stroke: false, fillOpacity: 0, interactive: true }
-      );
-      if (isDraft) poly.addTo(draftLayerGroup);
-      else poly.addTo(map);
+      var poly = L.polygon(bldg.shape, { stroke: false, fillOpacity: 0, interactive: true }).addTo(map);
       poly.on('click', (function (id) { return function (e) { selectBuilding(id, e); }; })(bid));
       buildingPolygons[bid] = poly;
     }
