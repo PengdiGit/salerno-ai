@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Brunsvik Map — Salerno</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
+    body { display: flex; height: 100vh; background: #111; color: #fff; }
+    #map { flex: 1; height: 100%; background: #111; position: relative; }
+
+    #search-box { position: absolute; top: 12px; left: 12px; z-index: 1100; width: 280px; }
+    #search-input {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 6px;
+      border: 1px solid #333;
+      background: #1e1e1e;
+      color: #fff;
+      font-size: 0.9rem;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+    }
+    #search-input:focus { outline: none; border-color: #5a6ad0; }
+    #search-results {
+      margin-top: 4px;
+      background: #1e1e1e;
+      border: 1px solid #333;
+      border-radius: 6px;
+      overflow: hidden;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+      display: none;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+    .search-result-item {
+      padding: 8px 12px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px solid #2a2a2a;
+      font-size: 0.85rem;
+    }
+    .search-result-item:last-child { border-bottom: none; }
+    .search-result-item:hover { background: #2d2d2d; }
+    .sr-name { color: #fff; }
+    .sr-sub { color: #888; font-size: 0.75rem; white-space: nowrap; font-family: monospace; }
+    .search-no-results { padding: 10px 12px; color: #777; font-size: 0.85rem; }
+    #sidebar { width: 340px; padding: 20px; background: #222; border-left: 2px solid #333; overflow-y: auto; display: flex; flex-direction: column; gap: 15px; }
+    h2 { color: #5a6ad0; font-size: 1.4rem; }
+    h3 { color: #aaa; font-size: 1rem; border-bottom: 1px solid #444; padding-bottom: 4px; margin-top: 10px; }
+    .tag { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 0.8em; margin-bottom: 10px; font-weight: bold; }
+    .list-group { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .list-item { padding: 8px 12px; background: #2d2d2d; border-radius: 4px; cursor: pointer; border-left: 4px solid transparent; transition: background 0.2s; font-size: 0.9rem; }
+    .list-item:hover { background: #3d3d3d; }
+    .layer-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; background: #2d2d2d; border-radius: 4px; font-size: 0.95rem; }
+    .layer-item label { cursor: pointer; display: flex; align-items: center; gap: 10px; width: 100%; }
+    .layer-item input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; accent-color: #5a6ad0; }
+    .leaflet-image-layer { image-rendering: pixelated; image-rendering: crisp-edges; }
+
+    .map-back {
+      position: absolute; top: 12px; right: 12px; z-index: 1000;
+      background: #1e1e2e; color: #c5cdf5; text-decoration: none;
+      border: 1px solid #3b4caa; padding: 8px 12px; border-radius: 6px;
+      font-size: 0.85rem; font-weight: 600;
+    }
+    .map-back:hover { background: #2a3550; color: #fff; }
+    #search-box { top: 12px; left: 12px; }
+
+
+    .road-label {
+      background: #fff;
+      color: #111;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      font-weight: bold;
+      font-size: 11px;
+      padding: 2px 5px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+      white-space: nowrap;
+    }
+    .road-label::before { display: none; }
+
+    .address-box {
+      background: #1e1e1e;
+      border: 1px solid #333;
+      padding: 10px;
+      border-radius: 6px;
+      margin-top: 10px;
+      font-size: .9rem;
+    }
+    .address-box div { margin-bottom: 4px; }
+    .postcode { color: #5a6ad0; font-weight: bold; font-family: monospace; font-size: 1rem; }
+  </style>
+</head>
+<body>
+
+  
+  <a class="map-back" href="/map/">← Maps</a>
+
+  <div id="map">
+    <div id="search-box">
+      <input type="text" id="search-input" placeholder="Search roads, buildings, postcodes..." autocomplete="off">
+      <div id="search-results"></div>
+    </div>
+  </div>
+
+  <div id="sidebar">
+    <div id="info-panel">
+      <h2>Brunsvik</h2>
+      <p style="color:#888;font-size:0.8rem;margin-top:4px;">Kingdom of Salerno · CivMC</p>
+      <p style="color: #aaa; margin-top: 5px;">Click on a road or building on the map to view details.</p>
+    </div>
+
+    <h3>Layers</h3>
+    <div class="layer-item">
+      <label>
+        <input type="checkbox" id="toggle-roads" checked>
+        <span>Roads</span>
+      </label>
+    </div>
+    <div class="layer-item">
+      <label>
+        <input type="checkbox" id="toggle-labels" checked>
+        <span>Road Labels</span>
+      </label>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    var IMG_W = 672, IMG_H = 544;
+    const bounds = [[0, 0], [IMG_H, IMG_W]];
+
+    let map = L.map('map', {
+      crs: L.CRS.Simple,
+      minZoom: -1,
+      maxZoom: 6,
+      zoomSnap: 0.25,
+      zoomControl: false
+    });
+    L.control.zoom({ position: 'topright' }).addTo(map);
+
+    L.imageOverlay('brunsvikmap.png', bounds).addTo(map);
+    map.fitBounds(bounds);
+
+    var activeHighlight = null;
+    var selectedRoadId = null;
+
+    const defaultInfo = `
+      <h2>Brunsvik</h2>
+      <p style="color:#888;font-size:0.8rem;margin-top:4px;">Kingdom of Salerno · CivMC</p>
+      <p style="color: #aaa; margin-top: 5px;">Click on a road or building on the map to view details.</p>
+    `;
+
+    const roadsData = {
+      road_kingsway: { name: "Kingsway", prefix: "KW", color: "#ff3838", paths: [[[82,152],[81,152],[133,152],[169,127],[171,121],[206,108],[219,105],[231,105],[241,109],[254,121],[272,139],[280,149],[288,160],[294,171],[296,180],[300,201],[301,221],[307,234],[314,248],[320,262],[321,281],[324,297],[323,316],[323,344],[323,365],[323,374],[323,394],[323,423],[323,452],[323,483],[323,506]]] },
+      road_anchor_way: { name: "Anchor way", prefix: "AW", color: "#ff9f43", paths: [[[202,86],[216,82],[222,82],[226,81],[231,79],[237,77],[246,76],[256,76],[262,77],[266,78],[270,80],[274,82],[278,85],[282,88],[285,91],[287,93],[289,95]]] },
+      road_anchor_lane: { name: "Anchor lane", prefix: "AL", color: "#fec107", paths: [[[260,74],[266,70],[270,67],[285,61],[294,61],[299,62],[312,69],[319,73]]] },
+      road_north_gate_road: { name: "North gate road", prefix: "NR", color: "#00d2d3", paths: [[[264,126],[272,122],[275,120],[279,117],[281,115],[284,111],[288,105],[291,99],[294,92],[297,88],[309,78],[311,78]]] },
+      road_north_gate_square: { name: "North gate Square", prefix: "NS", color: "#2ecc71", paths: [[[274,125],[280,129],[283,129],[286,128],[288,126],[290,125],[293,125],[300,125],[305,123],[308,120],[310,116],[311,105],[312,98],[311,95],[310,94],[303,87]]] },
+      road_north_gate_port: { name: "North gate port", prefix: "NP", color: "#ff6b9d", paths: [[[319,76],[334,91],[353,145]]] },
+      road_the_wynd: { name: "The wynd", prefix: "TW", color: "#a55eea", paths: [[[197,114],[196,122],[195,130],[195,152],[198,156],[206,163],[216,169],[224,172],[230,173],[239,174],[246,174],[251,174],[256,172],[261,169],[268,164],[273,159],[279,153]]] },
+      road_coast_terrace: { name: "Coast terrace", prefix: "CT", color: "#45aaf2", paths: [[[230,226],[248,247],[256,253],[263,256],[269,260],[275,265],[278,271],[279,284],[279,288],[279,291]]] },
+      road_warfside_walk: { name: "Warfside walk", prefix: "WW", color: "#fd9644", paths: [[[274,259],[281,254],[285,252],[294,252],[304,254],[310,255],[313,255]]] },
+      road_cobble_cut_street: { name: "Cobble Cut street", prefix: "CC", color: "#2d98da", paths: [[[279,269],[286,269],[288,270],[291,274],[292,280],[292,284],[294,286],[297,289],[302,290],[310,290],[316,290],[320,290]]] },
+      road_church_street: { name: "Church street", prefix: "CS", color: "#ff793f", paths: [[[327,323],[338,316],[342,314],[355,314],[361,321],[367,335],[368,351],[367,361],[357,370],[338,384],[334,387],[330,387]]] },
+      road_grove_square: { name: "Grove square", prefix: "GS", color: "#26de81", paths: [[[321,340],[297,340],[293,341],[289,344],[287,350],[287,357],[287,370],[289,373],[292,375],[301,378],[317,378],[318,378],[301,378],[292,375],[289,373],[287,370],[286,370],[286,398],[286,372],[273,372]]] },
+      road_azure_avenue: { name: "Azure avenue", prefix: "AA", color: "#ffb8b8", paths: [[[286,403],[286,403],[285,415],[284,437],[284,455],[285,459],[286,462],[286,470],[286,493],[286,511]]] },
+      road_cinder_lane: { name: "Cinder lane", prefix: "CL", color: "#f1f2f6", paths: [[[269,454],[191,454],[231,454],[231,472],[231,473],[231,474]]] },
+      road_hearthstone_crescent: { name: "Hearthstone crescent", prefix: "HC", color: "#20bf6b", paths: [[[297,426],[297,421],[298,420],[299,419],[301,418],[304,418],[308,418],[317,420],[318,422],[318,424],[318,429],[318,431],[317,432],[311,434],[310,434],[307,434],[302,434],[300,434],[299,434],[298,433],[297,430],[297,426],[297,430],[298,433],[299,434],[304,434],[304,464]]] },
+      road_queensway: { name: "Queensway", prefix: "QW", color: "#eb4d4b", paths: [[[320,509],[231,509],[236,509],[236,525]]] },
+      road_road_road: { name: "Road road", prefix: "RR", color: "#30336b", paths: [[[234,526],[252,526],[259,525],[271,525]]] },
+      road_shortline_street: { name: "Shortline street", prefix: "SS", color: "#00d2d3", paths: [[[236,529],[236,549],[260,544],[236,549],[221,558],[212,563],[208,566],[205,569],[205,573],[202,577],[197,582],[191,585],[180,586]]] },
+      road_seaside_street: { name: "Seaside street", prefix: "SE", color: "#0652dd", paths: [[[228,516],[216,527],[210,530],[198,536],[193,542],[191,548],[189,555],[185,561],[181,566],[177,568],[172,571],[168,574],[158,581],[156,583],[156,585]]] },
+      road_gladiator_point_square: { name: "Gladiator point square", prefix: "GP", color: "#be2edd", paths: [[[176,610],[174,618],[172,624],[167,630],[162,633],[157,633],[154,633],[148,630],[145,627],[138,620],[136,614],[136,610],[136,605],[139,599],[150,591],[158,589],[165,589],[179,590],[180,591],[180,599],[179,606],[176,610]]] },
+      road_olde_market_square: { name: "Olde market square", prefix: "OM", color: "#fffa65", paths: [[[276,532],[277,526],[280,524],[287,524],[291,528],[292,530],[292,533],[291,536],[289,538],[286,539],[282,539],[280,538],[278,537],[277,535],[276,532]]] },
+      road_sunrise_street: { name: "Sunrise street", prefix: "SU", color: "#bdc3c7", paths: [[[271,550],[275,555],[303,553],[307,551],[312,548],[315,547],[317,546],[323,548],[330,546],[333,544],[336,537],[335,528],[335,518],[335,505],[331,502]]] }
+    };
+
+    const buildingsData = {
+      bldg_salerno_station: { name: "Salerno International Railway Station", roadId: null, shape: [[214,197],[262,197],[262,175],[290,176],[291,248],[262,248],[262,226],[215,226],[216,197]] },
+      bldg_factory: { name: "Factory", roadId: null, shape: [[286,462],[286,447],[287,447],[287,443],[286,443],[286,434],[298,434],[298,440],[303,440],[303,447],[304,447],[304,462]] },
+      bldg_pengdi: { name: "Pengdi's Home", roadId: 'road_grove_square', streetNum: 4, shape: [[286,359],[268,359],[268,360],[269,360],[270,360],[270,367],[272,367],[272,369],[284,369],[284,368],[285,368],[285,367],[286,367]] },
+      bldg_supercreepers: { name: "SuperCreepers Home", roadId: 'road_grove_square', streetNum: 7, shape: [[286,341],[286,343],[285,343],[285,344],[280,344],[280,346],[282,346],[282,348],[264,348],[264,341]] },
+      bldg_obi_pit: { name: "Weird obi pit", roadId: null, shape: [[224,420],[224,397],[247,397],[247,420]] },
+      bldg_debris_exchange: { name: "Brunsvik Debris Exchange", roadId: 'road_cinder_lane', streetNum: 4, shape: [[222,459],[222,460],[221,460],[221,463],[222,463],[222,465],[223,465],[223,472],[222,472],[222,474],[207,474],[207,472],[206,472],[206,471],[205,471],[205,465],[206,465],[206,464],[207,464],[207,459],[209,459],[209,458],[216,458],[216,459],[218,459],[218,460],[221,460],[221,459]] },
+      bldg_nether_portal: { name: "Brunsvik Nether Portal", roadId: 'road_cinder_lane', streetNum: 1, shape: [[242,477],[242,486],[241,486],[241,488],[240,488],[240,490],[239,490],[239,491],[237,491],[237,492],[237,493],[236,493],[236,494],[227,494],[227,493],[228,493],[228,492],[227,492],[227,491],[226,491],[226,490],[226,490],[225,490],[225,489],[224,489],[224,488],[223,488],[223,487],[223,486],[222,486],[222,485],[221,485],[221,484],[221,483],[221,482],[222,482],[222,481],[222,480],[223,480],[223,479],[224,479],[224,478],[225,478],[225,477],[226,476],[227,476],[227,475],[228,475],[229,475],[229,474],[235,474],[235,475],[236,475],[237,475],[237,476],[239,476],[239,477],[241,477]] },
+      bldg_shop: { name: "Shop", roadId: 'road_cinder_lane', streetNum: 2, shape: [[240,465],[233,465],[233,458],[240,458]] },
+      bldg_colored_blocks: { name: "Colored Build Blocks Store", roadId: 'road_cinder_lane', streetNum: 3, shape: [[216,434],[216,448],[217,448],[217,449],[218,449],[220,449],[220,450],[227,450],[227,449],[228,449],[228,448],[231,448],[231,447],[233,447],[233,446],[234,446],[234,434],[233,434],[233,433],[217,433],[217,434]] },
+      bldg_outlet: { name: "Brunsvik Outlet", roadId: 'road_cinder_lane', streetNum: 5, shape: [[195,450],[215,450],[215,432],[210,432],[210,431],[207,431],[207,429],[195,429]] },
+      bldg_experiments: { name: "Cross Species Experiments???", roadId: 'road_cinder_lane', streetNum: 6, shape: [[171,445],[171,470],[184,470],[184,463],[187,463],[187,452],[184,452],[184,445]] },
+      bldg_chimera: { name: "Chimera", roadId: 'road_kingsway', streetNum: 1, shape: [[307,498],[307,503],[308,503],[308,507],[310,507],[310,508],[319,508],[319,507],[321,507],[321,506],[322,506],[322,505],[323,505],[323,496],[322,496],[322,495],[321,495],[321,494],[308,494],[308,498]] },
+      bldg_apiary: { name: "Brunsvik Apiary", roadId: 'road_kingsway', streetNum: 2, shape: [[326,484],[326,493],[329,493],[329,495],[340,495],[340,482],[329,482],[329,484]] },
+      bldg_monument: { name: "Monument Group", roadId: 'road_hearthstone_crescent', streetNum: 1, secondaryText: "Secondary Entrance: #3 Kingsway", shape: [[306,437],[322,437],[322,445],[340,445],[340,457],[322,457],[322,463],[306,463]] },
+      bldg_zeal: { name: "Zeal!", roadId: 'road_kingsway', streetNum: 4, shape: [[324,445],[337,445],[337,433],[338,433],[338,432],[337,432],[337,428],[324,428],[324,438],[325,438],[325,439],[324,439],[324,441],[325,441],[325,443],[324,443]] },
+      bldg_arx: { name: "ARX", roadId: 'road_kingsway', streetNum: 5, shape: [[339,428],[324,428],[324,427],[323,427],[323,421],[324,421],[324,420],[325,420],[325,419],[327,419],[327,417],[328,417],[328,416],[332,416],[332,417],[333,417],[333,416],[336,416],[336,417],[337,417],[337,420],[339,420]] },
+      bldg_subway: { name: "Brunsvik Subway - Stores station", roadId: 'road_kingsway', streetNum: 6, shape: [[333,410],[329,410],[329,411],[328,411],[328,410],[324,410],[324,407],[323,407],[323,406],[324,406],[324,403],[333,403]] },
+      bldg_zalvvv: { name: "Zalvvv's House", roadId: 'road_kingsway', streetNum: 7, shape: [[322,386],[322,389],[323,389],[323,392],[322,392],[322,395],[313,395],[313,386]] },
+      bldg_coolchacha: { name: "Coolchacha97's House", roadId: 'road_grove_square', streetNum: 1, shape: [[313,381],[309,381],[309,380],[308,380],[308,381],[305,381],[305,395],[313,395]] },
+      bldg_padi142: { name: "Padi142's House", roadId: 'road_grove_square', streetNum: 2, shape: [[305,380],[305,394],[297,394],[297,380]] },
+      bldg_thecoolman: { name: "TheCoolmanIsHer's House", roadId: 'road_grove_square', streetNum: 3, shape: [[297,379],[296,379],[296,378],[292,378],[292,379],[289,379],[289,381],[287,381],[287,395],[289,395],[297,395]] },
+      bldg_2lynx2: { name: "2Lynx2", roadId: 'road_grove_square', streetNum: 5, shape: [[284,359],[268,359],[268,354],[266,354],[266,352],[284,352]] },
+      bldg_pina0210: { name: "Pina0210's House", roadId: 'road_grove_square', streetNum: 6, shape: [[282,352],[282,348],[266,348],[266,352]] },
+      bldg_demboiiiii: { name: "Demboiiiii's house", roadId: 'road_grove_square', streetNum: 8, shape: [[286,341],[264,341],[264,340],[266,340],[266,338],[271,338],[271,333],[273,333],[273,331],[286,331]] },
+      bldg_rhudhouse: { name: "Rhudhouse", roadId: 'road_grove_square', streetNum: 9, shape: [[308,337],[287,337],[287,322],[308,322]] },
+      bldg_p4r4d0x3: { name: "P4R4D0X3's House", roadId: 'road_grove_square', streetNum: 10, shape: [[308,337],[311,337],[311,338],[312,338],[312,337],[315,337],[315,335],[322,335],[322,326],[315,326],[315,325],[308,325]] },
+      bldg_nohaxjustparker: { name: "NoHaxJustParker's House", roadId: 'road_sunrise_street', streetNum: 5, shape: [[328,543],[317,543],[317,527],[328,527]] }
+    };
+
+    const roadLayers = {};
+    const buildingPolygons = {};
+
+    const searchIndex = [];
+    Object.keys(roadsData).forEach(function (id) {
+      const r = roadsData[id];
+      searchIndex.push({ type: 'road', id: id, label: r.name, sub: 'Road', search: r.name.toLowerCase() });
+    });
+    for (const id in buildingsData) {
+      const b = buildingsData[id];
+      const road = b.roadId ? roadsData[b.roadId] : null;
+      const postcode = (road && b.streetNum) ? `SABR ${road.prefix}${b.streetNum}` : null;
+      searchIndex.push({
+        type: 'building',
+        id: id,
+        label: b.name,
+        sub: postcode || 'Building',
+        search: (b.name + ' ' + (postcode || '')).toLowerCase()
+      });
+    }
+
+    function clearHighlight() {
+      if (activeHighlight) {
+        map.removeLayer(activeHighlight);
+        activeHighlight = null;
+      }
+      selectedRoadId = null;
+      document.getElementById('info-panel').innerHTML = defaultInfo;
+    }
+
+    map.on('click', function () { clearHighlight(); });
+
+    const BASE_LINE_WEIGHT = 2.25;
+    const BASE_HIT_WEIGHT = 11;
+    const BASE_HIGHLIGHT_WEIGHT = 4.5;
+
+    function getScaledWeight(baseWeight) {
+      const zoom = map.getZoom();
+      return baseWeight * Math.pow(2, Math.max(0, zoom));
+    }
+
+    function updateRoadWeights() {
+      const lineWeight = getScaledWeight(BASE_LINE_WEIGHT);
+      const hitWeight = getScaledWeight(BASE_HIT_WEIGHT);
+
+      for (const id in roadLayers) {
+        const layer = roadLayers[id];
+        layer.lines.forEach(l => l.setStyle({ weight: lineWeight }));
+        layer.hitboxes.forEach(h => h.setStyle({ weight: hitWeight }));
+      }
+
+      if (activeHighlight && selectedRoadId) {
+        activeHighlight.eachLayer(function (layer) {
+          if (layer instanceof L.Polyline && !(layer instanceof L.Polygon)) {
+            layer.setStyle({ weight: getScaledWeight(BASE_HIGHLIGHT_WEIGHT) });
+          }
+        });
+      }
+    }
+
+    map.on('zoomend', updateRoadWeights);
+
+    function selectRoad(id, event) {
+      if (event) L.DomEvent.stopPropagation(event);
+      clearHighlight();
+      const road = roadsData[id];
+      if (!road) return;
+
+      selectedRoadId = id;
+      const highlightGroup = L.featureGroup();
+
+      for (const path of road.paths) {
+        L.polyline(path, { color: road.color, weight: getScaledWeight(BASE_HIGHLIGHT_WEIGHT), opacity: 0.95 }).addTo(highlightGroup);
+      }
+
+      activeHighlight = highlightGroup.addTo(map);
+
+      const roadBuildings = [];
+      for (const bId in buildingsData) {
+        if (buildingsData[bId].roadId === id) {
+          roadBuildings.push(Object.assign({ id: bId }, buildingsData[bId]));
+        }
+      }
+      roadBuildings.sort((a, b) => (a.streetNum || 0) - (b.streetNum || 0));
+
+      let bldgsListHtml;
+      if (roadBuildings.length > 0) {
+        bldgsListHtml = '<h3>Buildings on this Road</h3><ul class="list-group">';
+        roadBuildings.forEach(function (b) {
+          bldgsListHtml += `
+            <li class="list-item" style="border-left-color: ${road.color};" onclick="selectBuilding('${b.id}', event, true)">
+              ${b.streetNum ? '#' + b.streetNum + ' - ' : ''}${b.name}
+            </li>
+          `;
+        });
+        bldgsListHtml += '</ul>';
+      } else {
+        bldgsListHtml = '<p style="color: #aaa; margin-top: 15px; font-size: 0.9rem;">No recorded buildings along this street.</p>';
+      }
+
+      document.getElementById('info-panel').innerHTML = `
+        <span class="tag" style="background:${road.color}; color:#000;">Road</span>
+        <h2>${road.name}</h2>
+        ${bldgsListHtml}
+      `;
+    }
+
+    function selectBuilding(id, event, centerMap) {
+      if (event) L.DomEvent.stopPropagation(event);
+      clearHighlight();
+      const bldg = buildingsData[id];
+      if (!bldg) return;
+
+      const road = bldg.roadId ? roadsData[bldg.roadId] : null;
+      const themeColor = road ? road.color : '#5a6ad0';
+
+      activeHighlight = L.polygon(bldg.shape, { color: themeColor, fillColor: themeColor, fillOpacity: 0.75, weight: 3 }).addTo(map);
+
+      if (centerMap && buildingPolygons[id]) {
+        map.panTo(buildingPolygons[id].getBounds().getCenter(), { animate: true });
+      }
+
+      let addressHtml = '';
+      if (road && bldg.streetNum) {
+        const postcode = 'SABR ' + road.prefix + bldg.streetNum;
+        addressHtml = `
+          <div class="address-box">
+            <div><strong>Address:</strong> #${bldg.streetNum} ${road.name}</div>
+            ${bldg.secondaryText ? `<div style="font-size: 0.8em; color: #aaa;">${bldg.secondaryText}</div>` : ''}
+            <div><strong>Postcode:</strong> <span class="postcode">${postcode}</span></div>
+          </div>
+        `;
+      } else if (bldg.secondaryText) {
+        addressHtml = `<div class="address-box"><div>${bldg.secondaryText}</div></div>`;
+      }
+
+      document.getElementById('info-panel').innerHTML = `
+        <span class="tag" style="background:${themeColor}; color:#000;">Building</span>
+        <h2>${bldg.name}</h2>
+        ${addressHtml}
+      `;
+    }
+
+    let roadsLayerGroup = L.layerGroup().addTo(map);
+    let labelsLayerGroup = L.layerGroup().addTo(map);
+
+    for (const id in roadsData) {
+      const road = roadsData[id];
+      const lines = [];
+      const hitboxes = [];
+
+      road.paths.forEach(function (path) {
+        const line = L.polyline(path, { color: road.color, weight: getScaledWeight(BASE_LINE_WEIGHT), opacity: 0.75 }).addTo(roadsLayerGroup);
+        const hitbox = L.polyline(path, { stroke: true, weight: getScaledWeight(BASE_HIT_WEIGHT), opacity: 0, interactive: true }).addTo(roadsLayerGroup);
+
+        hitbox.on('click', e => selectRoad(id, e));
+        lines.push(line);
+        hitboxes.push(hitbox);
+
+        const midIndex = Math.floor(path.length / 2);
+        const labelPoint = path[midIndex];
+
+        const label = L.tooltip({
+          permanent: true,
+          direction: 'center',
+          className: 'road-label',
+          interactive: true
+        }).setContent(road.name).setLatLng(labelPoint);
+
+        label.on('click', e => selectRoad(id, e));
+        labelsLayerGroup.addLayer(label);
+      });
+
+      roadLayers[id] = { lines: lines, hitboxes: hitboxes };
+    }
+
+    document.getElementById('toggle-roads').addEventListener('change', function (e) {
+      if (e.target.checked) map.addLayer(roadsLayerGroup);
+      else map.removeLayer(roadsLayerGroup);
+    });
+
+    document.getElementById('toggle-labels').addEventListener('change', function (e) {
+      if (e.target.checked) map.addLayer(labelsLayerGroup);
+      else map.removeLayer(labelsLayerGroup);
+    });
+
+    var buildingIds = Object.keys(buildingsData);
+    for (var bi = 0; bi < buildingIds.length; bi++) {
+      var bid = buildingIds[bi];
+      var bldg = buildingsData[bid];
+      var poly = L.polygon(bldg.shape, { stroke: false, fillOpacity: 0, interactive: true }).addTo(map);
+      poly.on('click', (function (id) { return function (e) { selectBuilding(id, e); }; })(bid));
+      buildingPolygons[bid] = poly;
+    }
+
+    const searchInput = document.getElementById('search-input');
+    const searchResultsEl = document.getElementById('search-results');
+
+    function closeSearchResults() {
+      searchResultsEl.style.display = 'none';
+      searchResultsEl.innerHTML = '';
+    }
+
+    function renderSearchResults(query) {
+      const q = query.trim().toLowerCase();
+      if (!q) { closeSearchResults(); return; }
+
+      const matches = searchIndex.filter(item => item.search.includes(q)).slice(0, 8);
+
+      if (matches.length === 0) {
+        searchResultsEl.innerHTML = '<div class="search-no-results">No matches</div>';
+        searchResultsEl.style.display = 'block';
+        return;
+      }
+
+      var html = '';
+      for (var i = 0; i < matches.length; i++) {
+        var m = matches[i];
+        html += '<div class="search-result-item" data-index="' + i + '">' +
+          '<span class="sr-name">' + m.label + '</span>' +
+          '<span class="sr-sub">' + m.sub + '</span>' +
+          '</div>';
+      }
+      searchResultsEl.innerHTML = html;
+      searchResultsEl.style.display = 'block';
+
+      searchResultsEl.querySelectorAll('.search-result-item').forEach(el => {
+        el.addEventListener('click', () => {
+          const item = matches[parseInt(el.dataset.index, 10)];
+          focusSearchResult(item);
+        });
+      });
+    }
+
+    function focusSearchResult(item) {
+      if (item.type === 'road') {
+        selectRoad(item.id);
+        const allPoints = [].concat(...roadsData[item.id].paths);
+        const roadBounds = L.latLngBounds(allPoints);
+        map.panTo(roadBounds.getCenter(), { animate: true });
+      } else {
+        selectBuilding(item.id, null, true);
+      }
+
+      searchInput.value = item.label;
+      closeSearchResults();
+    }
+
+    searchInput.addEventListener('input', function (e) {
+      renderSearchResults(e.target.value);
+    });
+
+    searchInput.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        searchInput.value = '';
+        closeSearchResults();
+        searchInput.blur();
+      } else if (e.key === 'Enter') {
+        const first = searchResultsEl.querySelector('.search-result-item');
+        if (first) first.click();
+      }
+    });
+
+    searchInput.addEventListener('blur', () => setTimeout(closeSearchResults, 150));
+    searchInput.addEventListener('focus', () => { if (searchInput.value.trim()) renderSearchResults(searchInput.value); });
+
+    document.getElementById('search-box').addEventListener('click', e => e.stopPropagation());
+  </script>
+</body>
+</html>

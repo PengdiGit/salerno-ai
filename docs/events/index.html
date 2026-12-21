@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Events — Salerno</title>
   <link rel="icon" href="/images/flag.png">
-  <link rel="stylesheet" href="../style.css?v=7">
+  <link rel="stylesheet" href="../style.css?v=8">
 </head>
 <body>
   <div id="page" class="page" hidden>
@@ -13,44 +13,29 @@
       <p class="page-kicker">Events</p>
       <h1>What’s on</h1>
       <p class="lede">Upcoming and past events posted by staff. RSVPs and last-minute changes still live in Discord.</p>
-
-      <div class="split-list">
-        <article class="plain-block">
-          <p class="meta">Upcoming · 27 Dec 2026 · 18:00 UTC</p>
-          <h3>Note Block Studio workshop</h3>
-          <p>At Brunsvik station. Details in Discord announcements.</p>
-        </article>
-        <article class="plain-block">
-          <p class="meta">Recent · ~19 Dec 2026</p>
-          <h3>Work party</h3>
-          <p>Community build / work ping — check announcements for follow-ups.</p>
-        </article>
-        <article class="plain-block">
-          <p class="meta">Recent · ~18 Dec 2026</p>
-          <h3>War over (Chiraq)</h3>
-          <p>Hostilities ended; Defcon 4 remains. Second-chance immigration offered for some.</p>
-        </article>
-        <article class="plain-block">
-          <p class="meta">Recent · 13 Dec 2026</p>
-          <h3>King 2Lynx2 inauguration</h3>
-          <p>New Sovereign team: Spenduh (Prince), Blu9710 (Lord High Marshal), Luminous15 (Lord Chamberlain).</p>
-        </article>
-        <article class="plain-block">
-          <p class="meta">Past · ~29 Nov 2026</p>
-          <h3>Boat race</h3>
-          <p>Winners: Timeworn &amp; Byhalia.</p>
-        </article>
-      </div>
+      <div id="events-root"><p class="tag">Loading…</p></div>
       <p><a href="https://discord.com/channels/1262181306360397844/1262186011803385857" target="_blank" rel="noopener noreferrer">#announcements on Discord</a></p>
     </section>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>window.SALERNO_PAGE = { id: "events" };</script>
-  <script src="../config.js?v=7"></script>
-  <script src="../js/auth.js?v=7"></script>
-  <script src="../js/gate.js?v=7"></script>
-  <script src="../js/nav.js?v=7"></script>
-  <script src="../js/page.js?v=7"></script>
+  <script src="../config.js?v=8"></script>
+  <script src="../js/auth.js?v=8"></script>
+  <script src="../js/gate.js?v=8"></script>
+  <script src="../js/nav.js?v=8"></script>
+  <script src="../js/site-data.js?v=8"></script>
+  <script src="../js/page.js?v=8"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", async () => {
+      const root = document.getElementById("events-root");
+      try {
+        const events = await loadSiteEvents();
+        renderEventsList(root, events);
+      } catch (err) {
+        root.innerHTML = `<p class="tag">Could not load events: ${escapeHtml(err.message || err)}</p>`;
+      }
+    });
+  </script>
 </body>
 </html>
