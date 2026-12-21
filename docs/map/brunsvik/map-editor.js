@@ -64,6 +64,98 @@
     });
     map.doubleClickZoom.disable();
 
+    var undoStack = [];
+    var redoStack = [];
+    var MAX_HISTORY = 60;
+    var drawingBuildingId = null;
+    var historyLocked = false;
+
+    function cloneMapData(obj) {
+      return JSON.parse(JSON.stringify(obj));
+    }
+
+    function replaceMapData(target, source) {
+      Object.keys(target).forEach(function (k) {
+        delete target[k];
+      });
+      Object.keys(source).forEach(function (k) {
+        target[k] = source[k];
+      });
+    }
+
+    function snapshotEditor() {
+      return {
+        roads: cloneMapData(roadsData),
+        buildings: cloneMapData(buildingsData),
+        selected: selected ? { type: selected.type, id: selected.id } : null,
+        reviewingSuggestionId: reviewingSuggestionId,
+        drawingBuildingId: drawingBuildingId,
+        baselineBuildingIds: cloneMapData(baselineBuildingIds),
+      };
+    }
+
+    function pushHistory() {
+      if (historyLocked) return;
+      undoStack.push(snapshotEditor());
+      if (undoStack.length > MAX_HISTORY) undoStack.shift();
+      redoStack = [];
+    }
+
+    function applySnapshot(snap) {
+      historyLocked = true;
+      replaceMapData(roadsData, snap.roads || {});
+      replaceMapData(buildingsData, snap.buildings || {});
+      replaceMapData(baselineBuildingIds, snap.baselineBuildingIds || {});
+      selected = snap.selected ? { type: snap.selected.type, id: snap.selected.id } : null;
+      reviewingSuggestionId = snap.reviewingSuggestionId || null;
+      drawingBuildingId = snap.drawingBuildingId || null;
+      tool = "select";
+      clearDraft();
+      pendingReplace = null;
+      map.getContainer().style.cursor = "";
+      clearHandles();
+      redrawLayers();
+      renderForm();
+      renderHandles();
+      historyLocked = false;
+    }
+
+    function undo() {
+      if (!undoStack.length) {
+        setStatus("Nothing to undo.");
+        return;
+      }
+      redoStack.push(snapshotEditor());
+      applySnapshot(undoStack.pop());
+      setStatus("Undid last edit.");
+    }
+
+    function redo() {
+      if (!redoStack.length) {
+        setStatus("Nothing to redo.");
+        return;
+      }
+      undoStack.push(snapshotEditor());
+      applySnapshot(redoStack.pop());
+      setStatus("Redid last edit.");
+    }
+
+    function discardIncompleteBuilding() {
+      if (!drawingBuildingId) return;
+      var b = buildingsData[drawingBuildingId];
+      if (b && (!b.shape || b.shape.length < 3)) {
+        delete buildingsData[drawingBuildingId];
+        if (selected && selected.id === drawingBuildingId) selected = null;
+      }
+      drawingBuildingId = null;
+    }
+
+    function isTypingTarget(el) {
+      if (!el || !el.tagName) return false;
+      var tag = el.tagName.toLowerCase();
+      return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable;
+    }
+
     var vertexIcon = null;
     var midIcon = null;
 
@@ -198,6 +290,7 @@
         return;
       }
 
+      pushHistory();
       road.paths = paths;
       if (selected && selected.type === "road" && selected.id === roadId) {
         redrawLayers();
@@ -237,6 +330,7 @@
           zIndexOffset: 1000,
         }).addTo(handlesLayer);
         marker.on("dragstart", function () {
+          pushHistory();
           draggingHandle = true;
           map.dragging.disable();
         });
@@ -295,6 +389,7 @@
         }
 
         marker.on("dragstart", function () {
+          pushHistory();
           draggingHandle = true;
           suppressClick = true;
           map.dragging.disable();
@@ -340,6 +435,7 @@
         marker.on("click", function (e) {
           L.DomEvent.stopPropagation(e);
           if (suppressClick || liveIndex != null) return;
+          pushHistory();
           var pt = snapOnEnd ? BrunsvikMapCore.snapLatLng(mid) : mid;
           ring.splice(insertAt, 0, [pt.lat, pt.lng]);
           redrawLayers();
@@ -370,6 +466,7 @@
                 setStatus("Buildings need at least 3 points.");
                 return;
               }
+              pushHistory();
               shape.splice(i, 1);
               redrawLayers();
               renderHandles();
@@ -406,6 +503,7 @@
                   setStatus("Road paths need at least 2 points.");
                   return;
                 }
+                pushHistory();
                 path.splice(i, 1);
                 redrawLayers();
                 renderHandles();
@@ -497,6 +595,7 @@
       });
       Object.keys(buildingsData).forEach(function (id) {
         var b = buildingsData[id];
+        if (!b || !b.shape || b.shape.length < 3) return;
         var isSel = selected && selected.type === "building" && selected.id === id;
         var poly = L.polygon(b.shape, {
           color: isSel ? "#ffe66d" : "#5a6ad0",
@@ -520,7 +619,10 @@
 
     function renderDraft() {
       draftLayer.clearLayers();
-      if (!draftPoints.length) return;
+      if (!draftPoints.length) {
+        updatePointCountHint();
+        return;
+      }
       draftPoints.forEach(function (p) {
         L.circleMarker(p, { radius: 4, color: "#fff", fillColor: "#5a6ad0", fillOpacity: 1 }).addTo(draftLayer);
       });
@@ -534,6 +636,15 @@
           dashArray: "4 4",
         }).addTo(draftLayer);
       }
+      var countEl = panel.querySelector("#ed-point-count");
+      if (countEl && tool === "building") countEl.textContent = String(draftPoints.length);
+      var draftHint = panel.querySelector("#ed-draft-hint");
+      if (draftHint && tool === "building") {
+        draftHint.textContent =
+          draftPoints.length < 3
+            ? "Outline: " + draftPoints.length + " point(s) — need at least 3. Enter or double-click finishes."
+            : "Outline: " + draftPoints.length + " points — Enter or double-click to finish.";
+      }
     }
 
     var pendingReplace = null;
@@ -545,11 +656,21 @@
             var s = BrunsvikMapCore.snapLatLng(ll);
             return [s.lat, s.lng];
           });
-          if (buildingsData[pendingReplace.id]) buildingsData[pendingReplace.id].shape = repShape;
-          clearDraft();
-          setTool("select");
-          selectFeature("building", pendingReplace.id);
+          pushHistory();
+          if (buildingsData[pendingReplace.id]) {
+            var repMeta = panel.querySelector("#ed-name")
+              ? readBuildingFromForm(pendingReplace.id)
+              : buildingsData[pendingReplace.id];
+            repMeta.shape = repShape;
+            buildingsData[pendingReplace.id] = repMeta;
+          }
+          var repId = pendingReplace.id;
           pendingReplace = null;
+          drawingBuildingId = null;
+          clearDraft();
+          tool = "select";
+          map.getContainer().style.cursor = "";
+          selectFeature("building", repId);
           setStatus("Outline updated — save to persist.");
           return;
         }
@@ -557,11 +678,14 @@
           var repPath = draftPoints.map(function (ll) {
             return [ll.lat, ll.lng];
           });
+          pushHistory();
           if (roadsData[pendingReplace.id]) roadsData[pendingReplace.id].paths = [repPath];
-          clearDraft();
-          setTool("select");
-          selectFeature("road", pendingReplace.id);
+          var roadRepId = pendingReplace.id;
           pendingReplace = null;
+          clearDraft();
+          tool = "select";
+          map.getContainer().style.cursor = "";
+          selectFeature("road", roadRepId);
           setStatus("Path updated — save to persist.");
           return;
         }
@@ -577,19 +701,34 @@
           var s = BrunsvikMapCore.snapLatLng(ll);
           return [s.lat, s.lng];
         });
-        var id = BrunsvikMapCore.slugify("building", "bldg");
-        buildingsData[id] = {
-          name: "New building",
-          roadId: null,
-          streetNum: null,
-          secondaryText: null,
-          description: null,
-          shape: shape,
-        };
+        var id =
+          drawingBuildingId && buildingsData[drawingBuildingId]
+            ? drawingBuildingId
+            : selected && selected.type === "building" && buildingsData[selected.id]
+              ? selected.id
+              : null;
+        if (!id) {
+          pushHistory();
+          id = BrunsvikMapCore.slugify("building", "bldg");
+          buildingsData[id] = {
+            name: "New building",
+            roadId: null,
+            streetNum: null,
+            secondaryText: null,
+            description: null,
+            shape: shape,
+          };
+        } else {
+          var meta = panel.querySelector("#ed-name") ? readBuildingFromForm(id) : buildingsData[id];
+          meta.shape = shape;
+          buildingsData[id] = meta;
+        }
+        drawingBuildingId = null;
         clearDraft();
-        setTool("select");
+        tool = "select";
+        map.getContainer().style.cursor = "";
         selectFeature("building", id);
-        setStatus("Outlined building — fill in details and save.");
+        setStatus("Outlined building — save when ready. Ctrl+Z undoes.");
         return;
       }
       if (tool === "road") {
@@ -600,6 +739,7 @@
         var path = draftPoints.map(function (ll) {
           return [ll.lat, ll.lng];
         });
+        pushHistory();
         var rid = BrunsvikMapCore.slugify("road", "road");
         roadsData[rid] = {
           name: "New road",
@@ -608,13 +748,47 @@
           paths: [path],
         };
         clearDraft();
-        setTool("select");
+        tool = "select";
+        map.getContainer().style.cursor = "";
         selectFeature("road", rid);
         setStatus("Drew road — edit name/color/prefix and save.");
       }
     }
 
+    function startBuildingDraw() {
+      if (pendingReplace) {
+        setTool("building");
+        setStatus("Re-drawing — click outline points, then Enter or double-click. Esc cancels.");
+        return;
+      }
+      discardIncompleteBuilding();
+      pushHistory();
+      var id = BrunsvikMapCore.slugify("building", "bldg");
+      buildingsData[id] = {
+        name: "New building",
+        roadId: null,
+        streetNum: null,
+        secondaryText: null,
+        description: null,
+        shape: [],
+      };
+      drawingBuildingId = id;
+      tool = "building";
+      clearDraft();
+      clearHandles();
+      selected = { type: "building", id: id };
+      map.getContainer().style.cursor = "crosshair";
+      redrawLayers();
+      renderForm();
+      setStatus("Fill in details anytime. Click the map to outline — Enter or double-click finishes. Esc cancels.");
+    }
+
     function setTool(next) {
+      if (tool === "building" && next !== "building" && drawingBuildingId) {
+        discardIncompleteBuilding();
+        if (undoStack.length) undoStack.pop();
+        redoStack = [];
+      }
       tool = next;
       clearDraft();
       if (tool !== "select") clearHandles();
@@ -624,14 +798,15 @@
       map.getContainer().style.cursor = tool === "select" ? "" : "crosshair";
       redrawLayers();
       if (tool === "select" && selected) renderHandles();
+      renderForm();
       setStatus(
         tool === "building"
           ? "Click to place outline vertices. Enter or double-click to finish. Esc cancels."
           : tool === "road"
             ? "Click to place path points. Enter or double-click to finish. Esc cancels."
             : selected && canEditSelectedGeometry()
-              ? "Drag yellow handles to reshape. Hollow midpoints add points. Double-click a handle to delete."
-              : "Select a feature on the map, or start drawing."
+              ? "Drag yellow handles to reshape. Hollow midpoints add points. Double-click a handle to delete. Ctrl+Z / Ctrl+Y undo/redo."
+              : "Select a feature on the map, or start drawing. Ctrl+Z / Ctrl+Y undo/redo."
       );
     }
 
@@ -670,7 +845,13 @@
           wireTools();
           return;
         }
-        html += '<h3>Building</h3>';
+        html += "<h3>Building</h3>";
+        if (tool === "building" && (drawingBuildingId === selected.id || pendingReplace)) {
+          html +=
+            '<p class="muted" id="ed-draft-hint">Outline: ' +
+            draftPoints.length +
+            " point(s) — click the map to draw. Enter or double-click finishes.</p>";
+        }
         html += '<label>Name<input id="ed-name" value="' + esc(b.name) + '" maxlength="120"></label>';
         html += '<label>Description<textarea id="ed-desc" maxlength="2000">' + esc(b.description || "") + "</textarea></label>";
         html +=
@@ -683,16 +864,24 @@
           '<label>Secondary note<input id="ed-secondary" value="' +
           esc(b.secondaryText || "") +
           '" maxlength="200"></label>';
-        if (canEditSelectedGeometry()) {
+        if (tool === "building" && (drawingBuildingId === selected.id || pendingReplace)) {
+          html +=
+            '<p class="muted">Outline points so far: <span id="ed-point-count">' +
+            draftPoints.length +
+            "</span>. Fill in the fields now — they stay when you finish the outline.</p>";
+        } else if (canEditSelectedGeometry()) {
           html +=
             '<p class="muted">Outline points: <span id="ed-point-count">' +
             (b.shape || []).length +
-            "</span>. Drag yellow handles to reshape; hollow dots add points; double-click a handle to delete. Re-draw replaces the whole outline.</p>";
+            "</span>. Drag yellow handles to reshape; hollow dots add points; double-click a handle to delete. Re-draw replaces the whole outline. Ctrl+Z / Ctrl+Y undo/redo.</p>";
         } else {
           html += '<p class="muted">Outline points: ' + (b.shape || []).length + ".</p>";
         }
         html += '<div class="editor-actions">';
-        if (mode === "suggest") {
+        if (tool === "building" && drawingBuildingId === selected.id) {
+          html +=
+            '<p class="muted">Keep filling details while you click the outline. Enter or double-click the map when done — then save/submit.</p>';
+        } else if (mode === "suggest") {
           if (baselineBuildingIds[selected.id]) {
             html += '<p class="muted">This building is already on the map. Draw a new outline to suggest an addition.</p>';
           } else {
@@ -775,7 +964,9 @@
       panel.querySelectorAll("[data-tool]").forEach(function (btn) {
         btn.classList.toggle("active", btn.getAttribute("data-tool") === tool);
         btn.onclick = function () {
-          setTool(btn.getAttribute("data-tool"));
+          var next = btn.getAttribute("data-tool");
+          if (next === "building") startBuildingDraw();
+          else setTool(next);
         };
       });
     }
@@ -802,7 +993,12 @@
           if (!selected) return;
           try {
             if (selected.type === "building") {
+              if (tool === "building" && draftPoints.length >= 3) finishDraft();
               var b = readBuildingFromForm(selected.id);
+              if (!b.shape || b.shape.length < 3) {
+                setStatus("Finish the outline first (need at least 3 points).");
+                return;
+              }
               buildingsData[selected.id] = b;
               await BrunsvikMapStore.upsertBuilding(selected.id, b);
               if (b.roadId && (b.streetNum == null || b.streetNum === "")) {
@@ -831,9 +1027,11 @@
           if (!selected) return;
           if (!confirm("Delete this " + selected.type + "?")) return;
           try {
+            pushHistory();
             if (selected.type === "building") {
               await BrunsvikMapStore.deleteBuilding(selected.id);
               delete buildingsData[selected.id];
+              if (drawingBuildingId === selected.id) drawingBuildingId = null;
             } else {
               await BrunsvikMapStore.deleteRoad(selected.id);
               delete roadsData[selected.id];
@@ -853,8 +1051,13 @@
       if (submitBtn) {
         submitBtn.onclick = async function () {
           if (!selected || selected.type !== "building") return;
+          if (tool === "building" && draftPoints.length >= 3) finishDraft();
           var feature = readBuildingFromForm(selected.id);
           feature.id = selected.id;
+          if (!feature.shape || feature.shape.length < 3) {
+            setStatus("Finish the outline first (need at least 3 points).");
+            return;
+          }
           try {
             await BrunsvikMapStore.submitSuggestion({
               kind: "building",
@@ -864,6 +1067,7 @@
             });
             delete buildingsData[selected.id];
             selected = null;
+            drawingBuildingId = null;
             redrawLayers();
             renderForm();
             setStatus("Suggestion submitted — an admin will review it.");
@@ -935,6 +1139,12 @@
         renderForm();
         return;
       }
+      // Keep sidebar form values while placing outline points.
+      if (tool === "building" && selected && selected.type === "building" && panel.querySelector("#ed-name")) {
+        var live = readBuildingFromForm(selected.id);
+        live.shape = (buildingsData[selected.id] && buildingsData[selected.id].shape) || [];
+        buildingsData[selected.id] = live;
+      }
       draftPoints.push(tool === "building" ? BrunsvikMapCore.snapLatLng(e.latlng) : e.latlng);
       renderDraft();
     });
@@ -947,11 +1157,37 @@
 
     document.addEventListener("keydown", function (e) {
       if (!panel.isConnected) return;
+      var mod = e.ctrlKey || e.metaKey;
+      if (mod && !isTypingTarget(e.target)) {
+        var key = (e.key || "").toLowerCase();
+        if (key === "z" && !e.shiftKey) {
+          e.preventDefault();
+          undo();
+          return;
+        }
+        if (key === "y" || (key === "z" && e.shiftKey)) {
+          e.preventDefault();
+          redo();
+          return;
+        }
+      }
       if (e.key === "Escape") {
+        var wasDrawing = !!drawingBuildingId || !!pendingReplace || tool !== "select";
         clearDraft();
         pendingReplace = null;
-        setTool("select");
-      } else if (e.key === "Enter" && tool !== "select" && draftPoints.length) {
+        if (drawingBuildingId) {
+          discardIncompleteBuilding();
+          // Drop the matching start-draw snapshot so Esc doesn't leave a no-op undo.
+          if (undoStack.length) undoStack.pop();
+          redoStack = [];
+        }
+        tool = "select";
+        map.getContainer().style.cursor = "";
+        clearHandles();
+        redrawLayers();
+        renderForm();
+        setStatus(wasDrawing ? "Drawing cancelled." : "");
+      } else if (e.key === "Enter" && tool !== "select" && draftPoints.length && !isTypingTarget(e.target)) {
         e.preventDefault();
         finishDraft();
       }
