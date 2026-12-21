@@ -85,14 +85,74 @@
       handlesLayer.clearLayers();
     }
 
-    function deleteRoadSegment(roadId, pathIndex) {
+    // Distance from click to a polyline edge in CRS.Simple (lat/lng as cartesian).
+    function distToEdge(latlng, a, b) {
+      var px = latlng.lng;
+      var py = latlng.lat;
+      var ax = a[1];
+      var ay = a[0];
+      var bx = b[1];
+      var by = b[0];
+      var dx = bx - ax;
+      var dy = by - ay;
+      if (dx === 0 && dy === 0) return Math.hypot(px - ax, py - ay);
+      var t = ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy);
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    }
+
+    /**
+     * Right-click deletes the nearest *edge* on that path (not a whole paths[] entry).
+     * Most roads are a single polyline of many points — "segment" means that edge.
+     * Middle edges split the path in two; end edges trim a vertex.
+     */
+    function deleteRoadSegment(roadId, pathIndex, clickLatLng) {
       var road = roadsData[roadId];
-      if (!road || !road.paths) return;
-      if (road.paths.length <= 1) {
-        setStatus("This road has only one segment — use Delete to remove the whole road.");
+      if (!road || !road.paths || !road.paths[pathIndex]) return;
+      // Work on copies so a rejected delete doesn't mutate live data.
+      var paths = road.paths.map(function (p) {
+        return p.slice();
+      });
+      var path = paths[pathIndex];
+      if (!path || path.length < 2) return;
+
+      var edgeIndex = 0;
+      var bestDist = Infinity;
+      if (clickLatLng) {
+        for (var i = 0; i < path.length - 1; i++) {
+          var d = distToEdge(clickLatLng, path[i], path[i + 1]);
+          if (d < bestDist) {
+            bestDist = d;
+            edgeIndex = i;
+          }
+        }
+      }
+
+      if (path.length === 2) {
+        if (paths.length <= 1) {
+          setStatus("That would remove the whole road — use Delete instead.");
+          return;
+        }
+        paths.splice(pathIndex, 1);
+      } else if (edgeIndex === 0) {
+        path.shift();
+      } else if (edgeIndex === path.length - 2) {
+        path.pop();
+      } else {
+        var left = path.slice(0, edgeIndex + 1);
+        var right = path.slice(edgeIndex + 1);
+        paths.splice(pathIndex, 1, left, right);
+      }
+
+      paths = paths.filter(function (p) {
+        return p && p.length >= 2;
+      });
+      if (!paths.length) {
+        setStatus("That would remove the whole road — use Delete instead.");
         return;
       }
-      road.paths.splice(pathIndex, 1);
+
+      road.paths = paths;
       if (selected && selected.type === "road" && selected.id === roadId) {
         redrawLayers();
         renderHandles();
@@ -123,7 +183,7 @@
       clearHandles();
       if (!selected || tool !== "select" || !canEditSelectedGeometry()) return;
 
-      function addVertex(latlng, onDrag, onDelete) {
+      function addVertex(latlng, onDrag, onDelete, onContextMenu) {
         var marker = L.marker(latlng, {
           icon: vertexIcon,
           draggable: true,
@@ -153,10 +213,15 @@
         marker.on("click", function (e) {
           L.DomEvent.stopPropagation(e);
         });
+        marker.on("contextmenu", function (e) {
+          L.DomEvent.preventDefault(e);
+          L.DomEvent.stopPropagation(e);
+          if (onContextMenu) onContextMenu(e.latlng || marker.getLatLng());
+        });
         return marker;
       }
 
-      function addMidpoint(a, b, ring, insertAt) {
+      function addMidpoint(a, b, ring, insertAt, onContextMenu) {
         var mid = L.latLng((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
         var marker = L.marker(mid, {
           icon: midIcon,
@@ -207,6 +272,11 @@
           updatePointCountHint();
           setStatus("Point added — drag yellow handles to reshape. Save to persist.");
         });
+        marker.on("contextmenu", function (e) {
+          L.DomEvent.preventDefault(e);
+          L.DomEvent.stopPropagation(e);
+          if (onContextMenu) onContextMenu(mid);
+        });
       }
 
       if (selected.type === "building") {
@@ -241,7 +311,12 @@
       } else if (selected.type === "road") {
         var road = roadsData[selected.id];
         if (!road || !road.paths) return;
-        road.paths.forEach(function (path) {
+        var roadId = selected.id;
+        road.paths.forEach(function (path, pathIndex) {
+          function edgeDelete(ll) {
+            if (!allowRoads) return;
+            deleteRoadSegment(roadId, pathIndex, ll);
+          }
           path.forEach(function (pt, i) {
             addVertex(
               L.latLng(pt[0], pt[1]),
@@ -259,12 +334,13 @@
                 renderHandles();
                 updatePointCountHint();
                 setStatus("Point removed — save to persist.");
-              }
+              },
+              edgeDelete
             );
           });
           for (var rj = 0; rj < path.length - 1; rj++) {
             (function (idx) {
-              addMidpoint(path[idx], path[idx + 1], path, idx + 1);
+              addMidpoint(path[idx], path[idx + 1], path, idx + 1, edgeDelete);
             })(rj);
           }
         });
@@ -333,7 +409,7 @@
             L.DomEvent.preventDefault(e);
             L.DomEvent.stopPropagation(e);
             if (!allowRoads) return;
-            deleteRoadSegment(id, pathIndex);
+            deleteRoadSegment(id, pathIndex, e.latlng);
           });
         });
       });
@@ -481,7 +557,7 @@
       renderForm();
       renderHandles();
       if (type === "road" && canEditSelectedGeometry()) {
-        setStatus("Drag handles to reshape. Right-click a segment to delete it.");
+        setStatus("Drag handles to reshape. Right-click a road edge to delete that segment.");
       } else if (canEditSelectedGeometry()) {
         setStatus("Drag yellow handles to reshape. Hollow midpoints add points. Double-click a handle to delete.");
       }
@@ -572,7 +648,7 @@
           roadPointCount +
           "</span> across " +
           (r.paths || []).length +
-          " segment(s). Drag handles to reshape; right-click a segment to delete it; hollow dots add points.</p>";
+          " path(s). Drag handles to reshape; right-click an edge to delete that segment; hollow dots add points.</p>";
         html += '<div class="editor-actions">';
         html += '<button type="button" class="btn" id="ed-save">Save road</button>';
         html += '<button type="button" class="ghost danger" id="ed-delete">Delete</button>';
