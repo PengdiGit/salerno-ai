@@ -118,13 +118,6 @@
     }
     #ctx-menu button:hover { background: #2d2d3d; }
 
-    .building-coord-label {
-      background: rgba(20, 20, 28, 0.85); color: #c5cdf5; border: 1px solid #3b4caa;
-      border-radius: 3px; font-family: ui-monospace, Consolas, monospace;
-      font-size: 10px; padding: 1px 4px; white-space: nowrap; box-shadow: none;
-    }
-    .building-coord-label::before { display: none; }
-
     .user-marker-label {
       background: #3b4caa; color: #fff; border: none; border-radius: 4px;
       font-size: 11px; font-weight: 600; padding: 2px 6px; white-space: nowrap;
@@ -184,12 +177,6 @@
     </div>
     <div class="layer-item">
       <label>
-        <input type="checkbox" id="toggle-bldg-coords" checked>
-        <span>Building coords</span>
-      </label>
-    </div>
-    <div class="layer-item">
-      <label>
         <input type="checkbox" id="toggle-markers" checked>
         <span>My markers</span>
       </label>
@@ -207,7 +194,7 @@
     // X increases east (right), Z increases south (down the image).
     // Leaflet CRS.Simple + imageOverlay([[0,0],[H,W]]) puts lat=0 at the image
     // BOTTOM, so image-row from the top is (IMG_H - lat).
-    const WORLD_ORIGIN = { x: -7664, z: 4464 };
+    const WORLD_ORIGIN = { x: -7665, z: 4463 };
     const bounds = [[0, 0], [IMG_H, IMG_W]];
     const MARKERS_KEY = 'brunsvik-map-markers-v1';
 
@@ -536,12 +523,6 @@
       else map.removeLayer(labelsLayerGroup);
     });
 
-    var buildingCoordsLayer = L.layerGroup().addTo(map);
-    document.getElementById('toggle-bldg-coords').addEventListener('change', function (e) {
-      if (e.target.checked) map.addLayer(buildingCoordsLayer);
-      else map.removeLayer(buildingCoordsLayer);
-    });
-
     var markersLayer = L.layerGroup().addTo(map);
     document.getElementById('toggle-markers').addEventListener('change', function (e) {
       if (e.target.checked) map.addLayer(markersLayer);
@@ -555,15 +536,6 @@
       var poly = L.polygon(bldg.shape, { stroke: false, fillOpacity: 0, interactive: true }).addTo(map);
       poly.on('click', (function (id) { return function (e) { selectBuilding(id, e); }; })(bid));
       buildingPolygons[bid] = poly;
-
-      var center = shapeCenter(bldg.shape);
-      var world = leafletToWorld(center);
-      L.tooltip({
-        permanent: true,
-        direction: 'center',
-        className: 'building-coord-label',
-        interactive: false
-      }).setContent(formatCoords(world)).setLatLng(center).addTo(buildingCoordsLayer);
     }
 
     // ----- live cursor coords -----
