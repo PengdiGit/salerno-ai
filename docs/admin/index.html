@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Salerno AI - Admin</title>
   <link rel="icon" href="/images/flag.png">
-  <link rel="stylesheet" href="../style.css?v=8">
+  <link rel="stylesheet" href="../style.css?v=9">
 </head>
 <body>
   <div class="admin-wrap">
@@ -15,7 +15,7 @@
         <span class="logo"><img class="logo-flag" src="/images/flag.png" alt="" width="40" height="40"></span>
         <div>
           <h1>Salerno AI admin</h1>
-          <p>Knowledge, images, and nation events</p>
+          <p>Knowledge, images, nation events, and Discord replies</p>
         </div>
       </div>
       <div class="row">
@@ -36,6 +36,35 @@
     </section>
 
     <section id="editor-view" hidden>
+      <div class="card">
+        <div class="row ai-control-row">
+          <div class="grow">
+            <h2>Discord bot AI</h2>
+            <p class="tag">On by default: the bot answers by itself. Off: each question waits here, and your reply is sent by the bot so Discord still looks normal.</p>
+          </div>
+          <button id="ai-toggle" class="ai-toggle" type="button" aria-pressed="true">AI on</button>
+        </div>
+        <p id="ai-toggle-status" class="status"></p>
+      </div>
+
+      <div class="card">
+        <h2>Reply console</h2>
+        <p class="tag">While Discord AI is off, @mentions, replies to the bot, <code>/q</code>, and immigration questions show up here. Pick one and send a reply. People in Discord only see the bot answer.</p>
+        <div id="manual-waiting" class="manual-list"></div>
+        <form id="manual-reply-form">
+          <p id="manual-selected" class="tag">No question selected.</p>
+          <label>Your reply
+            <textarea id="manual-reply" maxlength="6000" placeholder="Type what the bot should say"></textarea>
+          </label>
+          <div class="row">
+            <button class="btn" type="submit" id="manual-send" disabled>Send as the bot</button>
+            <span id="manual-status" class="status"></span>
+          </div>
+        </form>
+        <h3 class="manual-sent-title">Recently sent</h3>
+        <div id="manual-sent" class="manual-list"></div>
+      </div>
+
       <div class="card">
         <h2 id="event-form-title">Add a site event</h2>
         <p class="tag">Shows on the public Events page (admin-preview nation site for now).</p>
@@ -145,6 +174,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../config.js?v=8"></script>
-  <script src="admin.js?v=8"></script>
+  <script src="admin.js?v=9"></script>
 </body>
 </html>

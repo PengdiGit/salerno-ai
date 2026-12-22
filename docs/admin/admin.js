@@ -10,6 +10,7 @@ let entries = [];
 async function showView() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) {
+    stopManualPoll();
     loginView.hidden = false;
     editorView.hidden = true;
     logoutBtn.hidden = true;
@@ -19,6 +20,7 @@ async function showView() {
   const { data: admin } = await sb.from("ai_admins").select("user_id").eq("user_id", session.user.id).maybeSingle();
   logoutBtn.hidden = false;
   if (!admin) {
+    stopManualPoll();
     loginView.hidden = false;
     editorView.hidden = true;
     $("login-status").textContent = "This account is not an admin.";
@@ -27,7 +29,171 @@ async function showView() {
 
   loginView.hidden = true;
   editorView.hidden = false;
-  await Promise.all([loadEntries(), loadImages(), loadEvents(), loadProfiles()]);
+  await Promise.all([loadEntries(), loadImages(), loadEvents(), loadProfiles(), loadDiscordControl(), loadManualQueue()]);
+  startManualPoll();
+}
+
+function stopManualPoll() {
+  if (manualPoll) clearInterval(manualPoll);
+  manualPoll = null;
+}
+
+function startManualPoll() {
+  stopManualPoll();
+  manualPoll = setInterval(() => {
+    if (editorView.hidden) return;
+    void loadDiscordControl({ quiet: true });
+    void loadManualQueue({ quiet: true });
+  }, 2000);
+}
+
+let manualPoll = null;
+let selectedAskId = null;
+let waitingAsks = [];
+let aiEnabled = true;
+
+function discordJump(ask) {
+  if (!ask.guild_id || !ask.channel_id) return "";
+  const messageId = ask.user_message_id || ask.bot_message_id;
+  return messageId
+    ? `https://discord.com/channels/${ask.guild_id}/${ask.channel_id}/${messageId}`
+    : `https://discord.com/channels/${ask.guild_id}/${ask.channel_id}`;
+}
+
+function askWhen(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString();
+}
+
+function renderAskCard(ask, { selectable }) {
+  const card = document.createElement(selectable ? "button" : "div");
+  card.className = "manual-item" + (selectable && ask.id === selectedAskId ? " active" : "");
+  if (selectable) card.type = "button";
+  const meta = document.createElement("div");
+  meta.className = "manual-meta";
+  const where = ask.channel_name ? `#${ask.channel_name}` : "Discord";
+  const who = ask.display_name || ask.discord_user_id;
+  meta.textContent = `${who} · ${where} · ${askWhen(ask.created_at)}${ask.status && ask.status !== "waiting" ? ` · ${ask.status}` : ""}`;
+  const question = document.createElement("div");
+  question.className = "manual-q";
+  question.textContent = ask.question;
+  card.append(meta, question);
+  for (const url of ask.attachment_urls || []) {
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = "Attached image";
+    img.loading = "lazy";
+    card.appendChild(img);
+  }
+  const jump = discordJump(ask);
+  if (jump) {
+    const link = document.createElement("a");
+    link.href = jump;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "Open in Discord";
+    link.addEventListener("click", (ev) => ev.stopPropagation());
+    card.appendChild(link);
+  }
+  if (ask.reply) {
+    const reply = document.createElement("div");
+    reply.className = "manual-q";
+    reply.style.marginTop = "8px";
+    reply.textContent = `Reply: ${ask.reply}`;
+    card.appendChild(reply);
+  }
+  if (ask.error && ask.status === "failed") {
+    const err = document.createElement("div");
+    err.className = "status";
+    err.textContent = ask.error;
+    card.appendChild(err);
+  }
+  if (selectable) {
+    card.onclick = () => {
+      selectedAskId = ask.id;
+      $("manual-selected").textContent = `Replying to ${who} in ${where}.`;
+      $("manual-send").disabled = false;
+      $("manual-reply").focus();
+      renderWaitingAsks();
+    };
+  }
+  return card;
+}
+
+function renderWaitingAsks() {
+  const list = $("manual-waiting");
+  list.innerHTML = "";
+  const open = waitingAsks.filter((ask) => ask.status === "waiting" || ask.status === "answered" || ask.status === "sending" || ask.status === "failed");
+  if (!open.length) {
+    list.textContent = aiEnabled
+      ? "No questions waiting. Turn Discord AI off to answer people yourself."
+      : "No questions waiting. The next Discord ask will show up here.";
+    if (selectedAskId && !waitingAsks.some((ask) => ask.id === selectedAskId && ask.status === "waiting")) {
+      selectedAskId = null;
+      $("manual-send").disabled = true;
+      $("manual-selected").textContent = "No question selected.";
+    }
+    return;
+  }
+  for (const ask of open) {
+    list.appendChild(renderAskCard(ask, { selectable: ask.status === "waiting" }));
+  }
+  if (selectedAskId && !waitingAsks.some((ask) => ask.id === selectedAskId && ask.status === "waiting")) {
+    selectedAskId = null;
+    $("manual-send").disabled = true;
+    $("manual-selected").textContent = "No question selected.";
+  }
+}
+
+function renderAiToggle() {
+  const btn = $("ai-toggle");
+  btn.setAttribute("aria-pressed", aiEnabled ? "true" : "false");
+  btn.textContent = aiEnabled ? "AI on" : "AI off";
+}
+
+async function loadDiscordControl(opts = {}) {
+  const { data, error } = await sb.from("ai_discord_control").select("ai_enabled, updated_at").eq("id", 1).maybeSingle();
+  if (error) {
+    if (!opts.quiet) $("ai-toggle-status").textContent = `Could not load the AI switch: ${error.message}`;
+    return;
+  }
+  aiEnabled = data ? data.ai_enabled !== false : true;
+  renderAiToggle();
+  if (!opts.quiet) $("ai-toggle-status").textContent = aiEnabled ? "Discord AI is on." : "Discord AI is off. New questions wait in the console.";
+}
+
+async function loadManualQueue(opts = {}) {
+  const open = await sb
+    .from("ai_manual_queue")
+    .select("id, status, discord_user_id, display_name, channel_id, channel_name, guild_id, user_message_id, bot_message_id, question, attachment_urls, reply, error, created_at")
+    .in("status", ["waiting", "answered", "sending", "failed"])
+    .order("created_at", { ascending: true })
+    .limit(40);
+  if (open.error) {
+    if (!opts.quiet) $("manual-waiting").textContent = `Could not load questions: ${open.error.message}`;
+    return;
+  }
+  waitingAsks = open.data || [];
+  renderWaitingAsks();
+
+  const sent = await sb
+    .from("ai_manual_queue")
+    .select("id, status, discord_user_id, display_name, channel_id, channel_name, guild_id, user_message_id, bot_message_id, question, attachment_urls, reply, created_at, sent_at")
+    .eq("status", "sent")
+    .order("sent_at", { ascending: false })
+    .limit(8);
+  const sentList = $("manual-sent");
+  if (sent.error) {
+    if (!opts.quiet) sentList.textContent = `Could not load sent replies: ${sent.error.message}`;
+    return;
+  }
+  sentList.innerHTML = "";
+  if (!sent.data?.length) {
+    sentList.textContent = "Nothing sent from the console yet.";
+    return;
+  }
+  for (const ask of sent.data) sentList.appendChild(renderAskCard(ask, { selectable: false }));
 }
 
 // ---------- site events
@@ -467,9 +633,69 @@ $("login-form").addEventListener("submit", async (ev) => {
 });
 
 logoutBtn.addEventListener("click", async () => {
+  stopManualPoll();
   await sb.auth.signOut();
   $("login-status").textContent = "";
   await showView();
+});
+
+$("ai-toggle").addEventListener("click", async () => {
+  const next = !aiEnabled;
+  if (!next && !confirm("Turn Discord AI off? New questions will wait in the console for your reply.")) return;
+  $("ai-toggle").disabled = true;
+  $("ai-toggle-status").textContent = "Saving...";
+  const { error } = await sb.from("ai_discord_control").upsert({
+    id: 1,
+    ai_enabled: next,
+    updated_at: new Date().toISOString(),
+  });
+  $("ai-toggle").disabled = false;
+  if (error) {
+    $("ai-toggle-status").textContent = `Could not save: ${error.message}`;
+    return;
+  }
+  aiEnabled = next;
+  renderAiToggle();
+  $("ai-toggle-status").textContent = aiEnabled ? "Discord AI is on." : "Discord AI is off. New questions wait in the console.";
+  renderWaitingAsks();
+});
+
+$("manual-reply-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const reply = $("manual-reply").value.trim();
+  if (!selectedAskId) {
+    $("manual-status").textContent = "Pick a waiting question first.";
+    return;
+  }
+  if (!reply) {
+    $("manual-status").textContent = "Write a reply first.";
+    return;
+  }
+  $("manual-send").disabled = true;
+  $("manual-status").textContent = "Sending...";
+  const { data, error } = await sb
+    .from("ai_manual_queue")
+    .update({ reply, status: "answered" })
+    .eq("id", selectedAskId)
+    .eq("status", "waiting")
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    $("manual-send").disabled = false;
+    $("manual-status").textContent = `Could not send: ${error.message}`;
+    return;
+  }
+  if (!data) {
+    $("manual-send").disabled = false;
+    $("manual-status").textContent = "That question is no longer waiting.";
+    await loadManualQueue();
+    return;
+  }
+  $("manual-reply").value = "";
+  selectedAskId = null;
+  $("manual-selected").textContent = "No question selected.";
+  $("manual-status").textContent = "Sent. The bot is posting it in Discord.";
+  await loadManualQueue();
 });
 
 showView();
