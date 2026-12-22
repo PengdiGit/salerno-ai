@@ -11,8 +11,16 @@
     var roadsRes = await sb.from("map_brunsvik_roads").select("id,name,prefix,color,paths").order("name");
     var bldgRes = await sb
       .from("map_brunsvik_buildings")
-      .select("id,name,road_id,street_num,secondary_text,description,shape")
+      .select("id,name,road_id,street_num,secondary_text,description,civshops_url,shape")
       .order("name");
+
+    // Older DBs without civshops_url still load; links stay empty until migrated.
+    if (bldgRes.error && /civshops_url/i.test(bldgRes.error.message || "")) {
+      bldgRes = await sb
+        .from("map_brunsvik_buildings")
+        .select("id,name,road_id,street_num,secondary_text,description,shape")
+        .order("name");
+    }
 
     if (roadsRes.error || bldgRes.error) {
       return {
@@ -64,6 +72,7 @@
       street_num: bldg.streetNum == null || bldg.streetNum === "" ? null : Number(bldg.streetNum),
       secondary_text: bldg.secondaryText || null,
       description: bldg.description || null,
+      civshops_url: BrunsvikMapCore.normalizeCivshopsUrl(bldg.civshopsUrl),
       shape: bldg.shape || [],
       updated_at: new Date().toISOString(),
     };

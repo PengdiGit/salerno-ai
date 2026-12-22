@@ -94,6 +94,31 @@
     .address-box div { margin-bottom: 4px; }
     .postcode { color: #5a6ad0; font-weight: bold; font-family: monospace; font-size: 1rem; }
     .coords { font-family: ui-monospace, Consolas, monospace; color: #c5cdf5; }
+    .civshops-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #3b4caa;
+      background: linear-gradient(135deg, #1c2340 0%, #16161f 100%);
+      color: #e8ecff;
+      text-decoration: none;
+    }
+    .civshops-link:hover { border-color: #5a6ad0; filter: brightness(1.06); }
+    .civshops-link .civshops-kicker {
+      display: block;
+      font-size: 0.72rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #9aa6e0;
+      margin-bottom: 2px;
+    }
+    .civshops-link strong { display: block; font-size: 0.95rem; color: #fff; }
+    .civshops-link .civshops-host { display: block; font-size: 0.75rem; color: #8b93b8; margin-top: 2px; }
+    .civshops-link .civshops-arrow { font-size: 1.1rem; color: #c5cdf5; }
 
     #coord-hud {
       position: absolute; left: 12px; bottom: 12px; z-index: 1000;
@@ -195,8 +220,8 @@
   <script src="/config.js?v=9"></script>
   <script src="/js/auth.js?v=9"></script>
   <script src="map-seed.js?v=9"></script>
-  <script src="map-core.js?v=18"></script>
-  <script src="map-store.js?v=18"></script>
+  <script src="map-core.js?v=20"></script>
+  <script src="map-store.js?v=20"></script>
   <script>
     const MARKERS_KEY = 'brunsvik-map-markers-v1';
     let roadsData = {};
@@ -206,6 +231,20 @@
     const worldToLeaflet = BrunsvikMapCore.worldToLeaflet;
     const formatCoords = BrunsvikMapCore.formatCoords;
     const shapeCenter = BrunsvikMapCore.shapeCenter;
+    const normalizeCivshopsUrl = BrunsvikMapCore.normalizeCivshopsUrl;
+
+    function escapeHtml(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function civshopsHost(url) {
+      try { return new URL(url).hostname.replace(/^www\./, ''); }
+      catch (err) { return 'CivShops'; }
+    }
     const bounds = [[0, 0], [BrunsvikMapCore.IMG_H, BrunsvikMapCore.IMG_W]];
 
     function linkForWorld(x, z, zoom) {
@@ -429,11 +468,24 @@
             <div><strong>Coords:</strong> <span class="coords">${formatCoords(world)}</span></div>
           </div>`;
 
+      const shopUrl = normalizeCivshopsUrl(bldg.civshopsUrl);
+      const shopHtml = shopUrl
+        ? `<a class="civshops-link" href="${escapeHtml(shopUrl)}" target="_blank" rel="noopener noreferrer">
+            <span>
+              <span class="civshops-kicker">CivShops</span>
+              <strong>View this shop</strong>
+              <span class="civshops-host">${escapeHtml(civshopsHost(shopUrl))}</span>
+            </span>
+            <span class="civshops-arrow" aria-hidden="true">↗</span>
+          </a>`
+        : '';
+
       document.getElementById('info-panel').innerHTML = `
         <span class="tag" style="background:${themeColor}; color:#000;">Building</span>
-        <h2>${bldg.name}</h2>
-        ${bldg.description ? `<p style="color:#bbb;margin-top:8px;">${bldg.description}</p>` : ''}
+        <h2>${escapeHtml(bldg.name)}</h2>
+        ${bldg.description ? `<p style="color:#bbb;margin-top:8px;">${escapeHtml(bldg.description)}</p>` : ''}
         ${addressHtml}
+        ${shopHtml}
       `;
     }
 

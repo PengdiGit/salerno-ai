@@ -759,6 +759,7 @@
             streetNum: null,
             secondaryText: null,
             description: null,
+            civshopsUrl: null,
             shape: shape,
           };
         } else {
@@ -813,6 +814,7 @@
         streetNum: null,
         secondaryText: null,
         description: null,
+        civshopsUrl: null,
         shape: [],
       };
       drawingBuildingId = id;
@@ -909,6 +911,14 @@
           '<label>Secondary note<input id="ed-secondary" value="' +
           esc(b.secondaryText || "") +
           '" maxlength="200"></label>';
+        if (mode === "admin") {
+          html +=
+            '<label>CivShops link<input id="ed-civshops" type="url" value="' +
+            esc(b.civshopsUrl || "") +
+            '" maxlength="500" placeholder="https://civshops.pengworld.net/shops/…"></label>';
+          html +=
+            '<p class="muted">Optional. Shown on the public map only when a link is saved (for stores listed on CivShops).</p>';
+        }
         if (tool === "building" && (drawingBuildingId === selected.id || pendingReplace)) {
           html +=
             '<p class="muted">Outline points so far: <span id="ed-point-count">' +
@@ -991,6 +1001,11 @@
           return v === "" || v == null ? null : Number(v);
         })(),
         secondaryText: ((panel.querySelector("#ed-secondary") || {}).value || "").trim() || null,
+        civshopsUrl: (function () {
+          var el = panel.querySelector("#ed-civshops");
+          if (!el) return existing.civshopsUrl || null;
+          return BrunsvikMapCore.normalizeCivshopsUrl(el.value);
+        })(),
         shape: existing.shape,
       };
     }
@@ -1039,7 +1054,12 @@
           try {
             if (selected.type === "building") {
               if (tool === "building" && draftPoints.length >= 3) finishDraft();
+              var typedShop = ((panel.querySelector("#ed-civshops") || {}).value || "").trim();
               var b = readBuildingFromForm(selected.id);
+              if (typedShop && !b.civshopsUrl) {
+                setStatus("CivShops link must be a valid http(s) URL.");
+                return;
+              }
               if (!b.shape || b.shape.length < 3) {
                 setStatus("Finish the outline first (need at least 3 points).");
                 return;
@@ -1129,6 +1149,13 @@
             var feature =
               selected.type === "building" ? readBuildingFromForm(selected.id) : readRoadFromForm(selected.id);
             feature.id = selected.id;
+            if (selected.type === "building") {
+              var typedApproveShop = ((panel.querySelector("#ed-civshops") || {}).value || "").trim();
+              if (typedApproveShop && !feature.civshopsUrl) {
+                setStatus("CivShops link must be a valid http(s) URL.");
+                return;
+              }
+            }
             await BrunsvikMapStore.approveSuggestion(reviewingSuggestionId, feature);
             if (selected.type === "building") buildingsData[selected.id] = feature;
             else roadsData[selected.id] = feature;
@@ -1265,6 +1292,7 @@
           streetNum: feature.streetNum == null ? null : feature.streetNum,
           secondaryText: feature.secondaryText || null,
           description: feature.description || null,
+          civshopsUrl: BrunsvikMapCore.normalizeCivshopsUrl(feature.civshopsUrl || feature.civshops_url),
           shape: feature.shape || [],
         };
         selectFeature("building", id);
