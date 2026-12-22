@@ -191,7 +191,7 @@ function renderNationMembers(container, members) {
     .join("");
 
   container.innerHTML = `
-    <table class="roster">
+    <table class="roster member-roster">
       <thead><tr><th>Name</th><th>Rank</th><th>Notes</th></tr></thead>
       <tbody>${body}</tbody>
     </table>
