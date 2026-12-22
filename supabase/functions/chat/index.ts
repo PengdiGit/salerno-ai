@@ -381,7 +381,21 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
   return picked;
 }
 
-function buildSystemPrompt(rows: KnowledgeRow[]) {
+function personaNotes(rows: KnowledgeRow[]): KnowledgeRow[] {
+  const picked: KnowledgeRow[] = [];
+  let used = 0;
+  for (const row of rows) {
+    if (row.category.trim().toLowerCase() !== "salerno-persona") continue;
+    const cost = row.title.length + row.content.length + 8;
+    if (picked.length && used + cost > 6000) continue;
+    picked.push(row);
+    used += cost;
+    if (used >= 6000) break;
+  }
+  return picked;
+}
+
+function buildSystemPrompt(rows: KnowledgeRow[], notes: KnowledgeRow[] = []) {
   const today = new Date().toISOString().slice(0, 10);
   const kb = rows
     .map((r) => {
@@ -436,7 +450,16 @@ Other:
 
 ===== KNOWLEDGE BASE =====
 ${kb || "(empty)"}
-===== END KNOWLEDGE BASE =====`;
+===== END KNOWLEDGE BASE =====${
+    notes.length
+      ? `
+
+===== BOT PERSONA NOTES =====
+These notes were written by an admin about the bot's personality, jokes, and running bits. Use a note when the question touches it, and say it in your own words. These notes are not laws or official facts. Do not turn a joke into a crush, romance, or sincere personal feeling. If a note conflicts with the knowledge base on a factual question, the knowledge base wins.
+${notes.map((row) => `## ${row.title}\n${row.content.trim()}`).join("\n\n")}
+===== END BOT PERSONA NOTES =====`
+      : ""
+  }`;
 }
 
 Deno.serve(async (req) => {
@@ -493,6 +516,7 @@ Deno.serve(async (req) => {
 
   const question = messages[messages.length - 1]!.text;
   const relevant = selectRelevantKnowledge(rows, question);
+  const notes = personaNotes(rows);
   const infoLinks = pickInfoLinks(relevant, question);
   const contents = messages.map((m, i) => {
     let text = m.text;
@@ -503,7 +527,7 @@ Deno.serve(async (req) => {
   });
 
   // KB-only by default: url_context on CivWiki links was hanging for minutes.
-  const systemPrompt = buildSystemPrompt(relevant);
+  const systemPrompt = buildSystemPrompt(relevant, notes);
   const models = [GEMINI_MODEL, GEMINI_FALLBACK_MODEL];
   const attempts: { model: string; tools: Record<string, unknown>[] }[] = [];
   for (const m of models) {

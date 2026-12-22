@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Salerno AI - Admin</title>
   <link rel="icon" href="/images/flag.png">
-  <link rel="stylesheet" href="../style.css?v=9">
+  <link rel="stylesheet" href="../style.css?v=10">
 </head>
 <body>
   <div class="admin-wrap">
@@ -130,6 +130,7 @@
 
       <div class="card">
         <h2 id="form-title">Add an entry</h2>
+        <p class="tag">Use <code>salerno-persona</code> for jokes and notes about the bot itself, like a running bit. Those notes are not treated as law. Official facts still use salerno-law, salerno-guides, salerno-jobs, salerno-announcements, or civwiki.</p>
         <form id="entry-form">
           <input type="hidden" id="entry-id">
           <div class="row">
@@ -137,7 +138,7 @@
               <input id="entry-title" required maxlength="200" placeholder="Current head of Salerno">
             </label>
             <label>Category
-              <input id="entry-category" list="category-list" required placeholder="government">
+              <input id="entry-category" list="category-list" required placeholder="salerno-persona">
               <datalist id="category-list"></datalist>
             </label>
           </div>
@@ -174,6 +175,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../config.js?v=8"></script>
-  <script src="admin.js?v=9"></script>
+  <script src="admin.js?v=10"></script>
 </body>
 </html>

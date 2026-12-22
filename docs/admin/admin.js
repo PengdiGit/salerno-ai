@@ -488,7 +488,8 @@ async function loadEntries() {
   }
   entries = data;
   $("category-list").innerHTML = "";
-  for (const cat of [...new Set(entries.map((e) => e.category))]) {
+  const cats = new Set(["salerno-persona", ...entries.map((e) => e.category)]);
+  for (const cat of cats) {
     const opt = document.createElement("option");
     opt.value = cat;
     $("category-list").appendChild(opt);
@@ -583,7 +584,7 @@ const TRUSTED_CATEGORIES = new Set([
 
 function isTrustedCategory(category) {
   const c = category.trim().toLowerCase();
-  return TRUSTED_CATEGORIES.has(c) || c.startsWith("salerno-law");
+  return c === "salerno-persona" || TRUSTED_CATEGORIES.has(c) || c.startsWith("salerno-law");
 }
 
 $("entry-form").addEventListener("submit", async (ev) => {
@@ -592,7 +593,7 @@ $("entry-form").addEventListener("submit", async (ev) => {
   const category = $("entry-category").value.trim().toLowerCase();
   if (!isTrustedCategory(category)) {
     $("save-status").textContent =
-      "Category must be salerno-law, salerno-guides, salerno-jobs, salerno-announcements, or civwiki (no joke categories).";
+      "Category must be salerno-persona, salerno-law, salerno-guides, salerno-jobs, salerno-announcements, or civwiki.";
     return;
   }
   const row = {
