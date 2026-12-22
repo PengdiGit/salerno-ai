@@ -854,11 +854,12 @@
         }
         html += '<label>Name<input id="ed-name" value="' + esc(b.name) + '" maxlength="120"></label>';
         html += '<label>Description<textarea id="ed-desc" maxlength="2000">' + esc(b.description || "") + "</textarea></label>";
-        html += '<label>Street<select id="ed-road">' + roadOptionsHtml(b.roadId) + "</select></label>";
         html +=
-          '<label>Street # <input id="ed-num" type="number" min="1" step="1" value="' +
+          '<label>Street (address)<select id="ed-road">' + roadOptionsHtml(b.roadId) + "</select></label>";
+        html +=
+          '<label>Street # (for SABR postcode)<input id="ed-num" type="number" min="1" step="1" value="' +
           esc(b.streetNum == null ? "" : b.streetNum) +
-          '"></label>';
+          '" placeholder="e.g. 3"></label>';
         html +=
           '<label>Secondary note<input id="ed-secondary" value="' +
           esc(b.secondaryText || "") +
@@ -1000,7 +1001,13 @@
               }
               buildingsData[selected.id] = b;
               await BrunsvikMapStore.upsertBuilding(selected.id, b);
-              setStatus("Saved building.");
+              if (b.roadId && (b.streetNum == null || b.streetNum === "")) {
+                setStatus("Saved — add a Street # to show the SABR postcode on the public map.");
+              } else if (!b.roadId) {
+                setStatus("Saved — pick a Street (and #) so address/postcode show on the public map.");
+              } else {
+                setStatus("Saved building.");
+              }
             } else {
               var road = readRoadFromForm(selected.id);
               roadsData[selected.id] = road;
