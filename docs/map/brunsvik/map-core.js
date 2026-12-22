@@ -90,10 +90,28 @@
         streetNum: b.street_num == null ? null : b.street_num,
         secondaryText: b.secondary_text || null,
         description: b.description || null,
+        civshopsUrl: normalizeCivshopsUrl(b.civshops_url || b.civshopsUrl),
         shape: b.shape || [],
       };
     });
     return out;
+  }
+
+  /** Accept http(s) URLs; empty/invalid → null. Bare hosts get https://. */
+  function normalizeCivshopsUrl(raw) {
+    var s = String(raw == null ? "" : raw).trim();
+    if (!s) return null;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^https?:\/\//i.test(s)) return null;
+    if (!/^https?:\/\//i.test(s)) s = "https://" + s.replace(/^\/\//, "");
+    try {
+      var u = new URL(s);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+      if (!u.hostname || u.hostname.indexOf(".") === -1) return null;
+      if (u.toString().length > 500) return null;
+      return u.toString();
+    } catch (err) {
+      return null;
+    }
   }
 
   function seedAsTables(seed) {
@@ -118,6 +136,7 @@
         street_num: b.streetNum == null ? null : b.streetNum,
         secondary_text: b.secondaryText || null,
         description: b.description || null,
+        civshops_url: normalizeCivshopsUrl(b.civshopsUrl),
         shape: b.shape,
       });
     });
@@ -138,6 +157,7 @@
     createMap: createMap,
     normalizeRoads: normalizeRoads,
     normalizeBuildings: normalizeBuildings,
+    normalizeCivshopsUrl: normalizeCivshopsUrl,
     seedAsTables: seedAsTables,
   };
 })(window);
