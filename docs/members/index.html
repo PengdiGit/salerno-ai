@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Members — Salerno</title>
   <link rel="icon" href="/images/flag.png">
-  <link rel="stylesheet" href="../style.css?v=8">
+  <link rel="stylesheet" href="../style.css?v=12">
 </head>
 <body>
   <div id="page" class="page" hidden>
@@ -15,6 +15,10 @@
       <p class="lede" id="members-lede">Offices from the Discord Government Officials guide. Seats change with elections — confirm in Discord before relying on this for anything sensitive.</p>
 
       <div id="members-root"><p class="tag">Loading…</p></div>
+
+      <h2>Members</h2>
+      <p class="lede">Citizenship rank from Discord roles. Notes cover offices and duties, such as Home Secretary, Deputy Home Secretary, or Immigration Officer.</p>
+      <div id="nation-members-root"><p class="tag">Loading…</p></div>
 
       <h2>Citizenship ranks</h2>
       <p>Resident → Citizen → Aedilis → Equestrian → Patrician → Flavii. Higher tiers unlock more political eligibility; details in the Citizenship and Nationality Act and the Rising the Ranks guide.</p>
@@ -28,7 +32,7 @@
   <script src="../js/auth.js?v=8"></script>
   <script src="../js/gate.js?v=8"></script>
   <script src="../js/nav.js?v=9"></script>
-  <script src="../js/site-data.js?v=8"></script>
+  <script src="../js/site-data.js?v=10"></script>
   <script src="../js/page.js?v=8"></script>
   <script>
     document.addEventListener("DOMContentLoaded", async () => {
@@ -47,6 +51,14 @@
         }
       } catch (err) {
         root.innerHTML = `<p class="tag">Could not load roster: ${escapeHtml(err.message || err)}</p>`;
+      }
+
+      const membersRoot = document.getElementById("nation-members-root");
+      try {
+        const members = await loadNationMembers();
+        renderNationMembers(membersRoot, members);
+      } catch (err) {
+        membersRoot.innerHTML = `<p class="tag">Could not load members: ${escapeHtml(err.message || err)}</p>`;
       }
     });
   </script>

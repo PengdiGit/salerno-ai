@@ -57,6 +57,17 @@ async function loadGovernmentRoster() {
   return data || { found: false };
 }
 
+async function loadNationMembers() {
+  const sb = getSiteClient();
+  const { data, error } = await sb
+    .from("site_members")
+    .select("display_name, citizenship_rank, rank_order, notes")
+    .order("rank_order", { ascending: false })
+    .order("display_name", { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
 /**
  * Parse Discord government guide markdown into { office, userId, name, blurb } rows.
  */
@@ -159,6 +170,32 @@ function renderLawsList(container, laws) {
       `;
     })
     .join("");
+}
+
+function renderNationMembers(container, members) {
+  if (!members.length) {
+    container.innerHTML = `<p class="tag">No citizenship-ranked members are listed yet.</p>`;
+    return;
+  }
+
+  let lastRank = "";
+  const body = members
+    .map((member) => {
+      let sectionRow = "";
+      if (member.citizenship_rank !== lastRank) {
+        lastRank = member.citizenship_rank;
+        sectionRow = `<tr class="roster-section"><td colspan="3">${escapeHtml(member.citizenship_rank)}</td></tr>`;
+      }
+      return `${sectionRow}<tr><td>${escapeHtml(member.display_name)}</td><td>${escapeHtml(member.citizenship_rank)}</td><td>${escapeHtml(member.notes || "")}</td></tr>`;
+    })
+    .join("");
+
+  container.innerHTML = `
+    <table class="roster member-roster">
+      <thead><tr><th>Name</th><th>Rank</th><th>Notes</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>
+  `;
 }
 
 function renderMembersTable(container, parsed) {

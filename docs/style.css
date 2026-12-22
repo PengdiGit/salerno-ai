@@ -579,6 +579,13 @@ a:hover { color: #8b98e8; }
   letter-spacing: 0.06em;
 }
 
+@media (max-width: 640px) {
+  .member-roster th:nth-child(2),
+  .member-roster td:nth-child(2) {
+    display: none;
+  }
+}
+
 .banner-notice {
   background: rgba(59, 76, 170, 0.18);
   border: 1px solid rgba(90, 106, 208, 0.45);
