@@ -40,7 +40,7 @@
         <div class="row ai-control-row">
           <div class="grow">
             <h2>Discord bot AI</h2>
-            <p class="tag">On by default: the bot answers by itself. Off: each question waits here, and your reply is sent by the bot so Discord still looks normal.</p>
+            <p class="tag">On by default: the bot answers by itself. Off: each question waits here, and your reply is sent by the bot so Discord still looks normal. Replies you send are kept as examples, so later answers can follow them.</p>
           </div>
           <button id="ai-toggle" class="ai-toggle" type="button" aria-pressed="true">AI on</button>
         </div>
@@ -49,7 +49,7 @@
 
       <div class="card">
         <h2>Reply console</h2>
-        <p class="tag">While Discord AI is off, @mentions, replies to the bot, <code>/q</code>, and immigration questions show up here. Pick one and send a reply. People in Discord only see the bot answer.</p>
+        <p class="tag">While Discord AI is off, @mentions, replies to the bot, <code>/q</code>, and immigration questions show up here. Pick one and send a reply. People in Discord only see the bot answer. After it sends, that question and reply become an example for later AI answers.</p>
         <div id="manual-waiting" class="manual-list"></div>
         <form id="manual-reply-form">
           <p id="manual-selected" class="tag">No question selected.</p>
