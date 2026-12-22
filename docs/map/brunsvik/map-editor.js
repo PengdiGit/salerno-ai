@@ -28,6 +28,7 @@
 
     var tool = "select"; // select | building | road
     var draftPoints = [];
+    var draftRedoPoints = [];
     var draftLine = null;
     var selected = null; // { type, id }
     var reviewingSuggestionId = null;
@@ -120,7 +121,32 @@
       historyLocked = false;
     }
 
+    function undoDraftPoint() {
+      if (tool === "select" || !draftPoints.length) return false;
+      draftRedoPoints.push(draftPoints.pop());
+      renderDraft();
+      setStatus(
+        draftPoints.length
+          ? "Undid last outline point — " + draftPoints.length + " remaining."
+          : "Undid last outline point."
+      );
+      return true;
+    }
+
+    function redoDraftPoint() {
+      if (tool === "select" || !draftRedoPoints.length) return false;
+      draftPoints.push(draftRedoPoints.pop());
+      renderDraft();
+      setStatus("Redid outline point — " + draftPoints.length + " placed.");
+      return true;
+    }
+
     function undo() {
+      if (undoDraftPoint()) return;
+      if (tool !== "select") {
+        setStatus("No outline points to undo. Esc cancels drawing.");
+        return;
+      }
       if (!undoStack.length) {
         setStatus("Nothing to undo.");
         return;
@@ -131,6 +157,11 @@
     }
 
     function redo() {
+      if (redoDraftPoint()) return;
+      if (tool !== "select") {
+        setStatus("Nothing to redo.");
+        return;
+      }
       if (!redoStack.length) {
         setStatus("Nothing to redo.");
         return;
@@ -613,6 +644,7 @@
 
     function clearDraft() {
       draftPoints = [];
+      draftRedoPoints = [];
       draftLayer.clearLayers();
       draftLine = null;
     }
@@ -621,6 +653,13 @@
       draftLayer.clearLayers();
       if (!draftPoints.length) {
         updatePointCountHint();
+        var emptyCount = panel.querySelector("#ed-point-count");
+        if (emptyCount && tool === "building") emptyCount.textContent = "0";
+        var emptyHint = panel.querySelector("#ed-draft-hint");
+        if (emptyHint && tool === "building") {
+          emptyHint.textContent =
+            "Outline: 0 point(s) — click the map to draw. Ctrl+Z undoes the last point.";
+        }
         return;
       }
       draftPoints.forEach(function (p) {
@@ -642,8 +681,12 @@
       if (draftHint && tool === "building") {
         draftHint.textContent =
           draftPoints.length < 3
-            ? "Outline: " + draftPoints.length + " point(s) — need at least 3. Enter or double-click finishes."
-            : "Outline: " + draftPoints.length + " points — Enter or double-click to finish.";
+            ? "Outline: " +
+              draftPoints.length +
+              " point(s) — need at least 3. Ctrl+Z undoes the last point. Enter or double-click finishes."
+            : "Outline: " +
+              draftPoints.length +
+              " points — Ctrl+Z undoes the last point. Enter or double-click to finish.";
       }
     }
 
@@ -780,7 +823,9 @@
       map.getContainer().style.cursor = "crosshair";
       redrawLayers();
       renderForm();
-      setStatus("Fill in details anytime. Click the map to outline — Enter or double-click finishes. Esc cancels.");
+      setStatus(
+        "Fill in details anytime. Click the map to outline — Ctrl+Z undoes the last point. Enter or double-click finishes. Esc cancels."
+      );
     }
 
     function setTool(next) {
@@ -801,9 +846,9 @@
       renderForm();
       setStatus(
         tool === "building"
-          ? "Click to place outline vertices. Enter or double-click to finish. Esc cancels."
+          ? "Click to place outline vertices. Ctrl+Z undoes the last point. Enter or double-click to finish. Esc cancels."
           : tool === "road"
-            ? "Click to place path points. Enter or double-click to finish. Esc cancels."
+            ? "Click to place path points. Ctrl+Z undoes the last point. Enter or double-click to finish. Esc cancels."
             : selected && canEditSelectedGeometry()
               ? "Drag yellow handles to reshape. Hollow midpoints add points. Double-click a handle to delete. Ctrl+Z / Ctrl+Y undo/redo."
               : "Select a feature on the map, or start drawing. Ctrl+Z / Ctrl+Y undo/redo."
@@ -850,7 +895,7 @@
           html +=
             '<p class="muted" id="ed-draft-hint">Outline: ' +
             draftPoints.length +
-            " point(s) — click the map to draw. Enter or double-click finishes.</p>";
+            " point(s) — click the map to draw. Ctrl+Z undoes the last point. Enter or double-click finishes.</p>";
         }
         html += '<label>Name<input id="ed-name" value="' + esc(b.name) + '" maxlength="120"></label>';
         html += '<label>Description<textarea id="ed-desc" maxlength="2000">' + esc(b.description || "") + "</textarea></label>";
@@ -1145,8 +1190,14 @@
         live.shape = (buildingsData[selected.id] && buildingsData[selected.id].shape) || [];
         buildingsData[selected.id] = live;
       }
+      draftRedoPoints = [];
       draftPoints.push(tool === "building" ? BrunsvikMapCore.snapLatLng(e.latlng) : e.latlng);
       renderDraft();
+      setStatus(
+        (tool === "building" ? "Outline point " : "Path point ") +
+          draftPoints.length +
+          " placed. Ctrl+Z undoes the last point."
+      );
     });
 
     map.on("dblclick", function (e) {
