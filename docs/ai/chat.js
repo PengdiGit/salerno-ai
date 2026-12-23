@@ -1,4 +1,5 @@
 const HISTORY_KEY = "salerno-ai-history";
+const PENDING_KEY = "salerno-ai-pending";
 const MAX_HISTORY = 12;
 
 const messagesEl = document.getElementById("messages");
@@ -110,19 +111,184 @@ function setBusy(value) {
   if (!value) input.focus();
 }
 
-async function ask(question) {
-  if (busy || !question.trim()) return;
+function loadPending() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PENDING_KEY) || "null");
+    return saved && saved.askId && saved.question ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePending(pending) {
+  if (!pending) sessionStorage.removeItem(PENDING_KEY);
+  else sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+}
+
+function chatHeaders(code) {
+  return {
+    "Content-Type": "application/json",
+    apikey: SUPABASE_ANON_KEY,
+    "x-salerno-code": code,
+  };
+}
+
+function showAnswer(bubble, answer) {
+  bubble.classList.remove("typing", "error");
+  bubble.innerHTML = renderMarkdown(answer);
+  scrollToBottom();
+}
+
+function finishAnswer(bubble, answer, sources) {
+  const last = history[history.length - 1];
+  if (!last || last.role !== "model" || last.text !== answer) {
+    history.push({ role: "model", text: answer });
+    saveHistory();
+  }
+  showAnswer(bubble, answer);
+  addSources(bubble, sources);
+  savePending(null);
+}
+
+function isTerminalAskError(message) {
+  return /login code|Missing login|gone|cut off|busy right now|had a problem|No answer|Slow down|knowledge base|rephrasing/i.test(message || "");
+}
+
+async function pollAsk(askId, code, bubble) {
+  const deadline = Date.now() + 180_000;
+  while (Date.now() < deadline) {
+    let res;
+    try {
+      res = await fetch(CHAT_URL, {
+        method: "POST",
+        headers: chatHeaders(code),
+        body: JSON.stringify({ poll: askId, code }),
+      });
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      continue;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 403) {
+      clearLoginCode();
+      showGate("That login code is invalid or revoked.");
+      throw new Error("Your login code was rejected. Enter a new one.");
+    }
+    if (res.status === 404) throw new Error(data.error || "That question is gone. Ask again.");
+    if (!res.ok) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      continue;
+    }
+    if (data.answer) showAnswer(bubble, data.answer);
+    if (data.status === "done") {
+      if (!data.answer) throw new Error("No answer came back. Try rephrasing your question.");
+      finishAnswer(bubble, data.answer, data.sources || []);
+      return;
+    }
+    if (data.status === "error") throw new Error(data.error || "The answer was cut off. Try again.");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  }
+  throw new Error("The answer is taking too long. Ask again.");
+}
+
+async function followAnswer(askId, code, bubble, restart) {
+  if (!restart) {
+    try {
+      await pollAsk(askId, code, bubble);
+      return;
+    } catch (err) {
+      if (!/gone/i.test(err.message || "")) throw err;
+    }
+  }
+
+  const res = await fetch(CHAT_URL, {
+    method: "POST",
+    headers: chatHeaders(code),
+    body: JSON.stringify({ messages: history.slice(-MAX_HISTORY), code, ask_id: askId }),
+  });
+
+  if (res.status === 401 || res.status === 403) {
+    clearLoginCode();
+    showGate("That login code is invalid or revoked.");
+    throw new Error("Your login code was rejected. Enter a new one.");
+  }
+  const contentType = res.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    await pollAsk(askId, code, bubble);
+    return;
+  }
+  if (!res.ok || !res.body) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `Request failed (${res.status})`);
+  }
+
+  try {
+    const { answer, sources } = await readAnswerStream(res, bubble);
+    if (!answer) {
+      await pollAsk(askId, code, bubble);
+      return;
+    }
+    finishAnswer(bubble, answer, sources);
+  } catch (err) {
+    if (loadPending()?.askId === askId) {
+      bubble.classList.add("typing");
+      if (!bubble.textContent.trim()) {
+        bubble.innerHTML = '<span class="dots"><span></span><span></span><span></span></span>';
+      }
+      await pollAsk(askId, code, bubble);
+      return;
+    }
+    throw err;
+  }
+}
+
+async function readAnswerStream(res, bubble) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let answer = "";
+  let sources = [];
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const msg = JSON.parse(line);
+      if (msg.text) {
+        answer += msg.text;
+        showAnswer(bubble, answer);
+      }
+      if (msg.sources) sources = msg.sources;
+      if (msg.error) throw new Error(msg.error);
+    }
+  }
+  return { answer, sources };
+}
+
+async function ask(question, resume) {
+  if (busy || (!resume && !question.trim())) return;
   setBusy(true);
 
-  history.push({ role: "user", text: question.trim() });
-  addMessage("user", question.trim());
+  const pending = resume || null;
+  const text = (pending?.question || question).trim();
+  if (!pending) {
+    history.push({ role: "user", text });
+    saveHistory();
+    addMessage("user", text);
+  }
 
   const bubble = addMessage("model", "");
   bubble.classList.add("typing");
   bubble.innerHTML = '<span class="dots"><span></span><span></span><span></span></span>';
 
-  let answer = "";
-  let sources = [];
+  const askId = pending?.askId || crypto.randomUUID();
+  savePending({ askId, question: text });
+
   try {
     const code = getLoginCode();
     if (!code) {
@@ -130,62 +296,46 @@ async function ask(question) {
       throw new Error("Missing login code.");
     }
 
-    const res = await fetch(CHAT_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: SUPABASE_ANON_KEY,
-        "x-salerno-code": code,
-      },
-      body: JSON.stringify({ messages: history.slice(-MAX_HISTORY), code }),
-    });
-
-    if (res.status === 401 || res.status === 403) {
-      clearLoginCode();
-      showGate("That login code is invalid or revoked.");
-      throw new Error("Your login code was rejected. Enter a new one.");
-    }
-    if (!res.ok || !res.body) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || `Request failed (${res.status})`);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop();
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        const msg = JSON.parse(line);
-        if (msg.text) {
-          answer += msg.text;
-          bubble.classList.remove("typing");
-          bubble.innerHTML = renderMarkdown(answer);
-          scrollToBottom();
-        }
-        if (msg.sources) sources = msg.sources;
-        if (msg.error) throw new Error(msg.error);
-      }
-    }
-
-    if (!answer) throw new Error("No answer came back. Try rephrasing your question.");
-    history.push({ role: "model", text: answer });
-    saveHistory();
-    addSources(bubble, sources);
+    // Leaving the page can drop the stream. The server keeps going, so pick the answer back up.
+    await followAnswer(askId, code, bubble, !pending);
   } catch (err) {
-    history.pop();
+    const message = err.message || "Something went wrong.";
+    if (loadPending()?.askId === askId && !isTerminalAskError(message)) {
+      bubble.classList.remove("error");
+      bubble.classList.add("typing");
+      bubble.innerHTML = '<span class="dots"><span></span><span></span><span></span></span>';
+      setTimeout(() => resumePendingAsk(), 1000);
+      return;
+    }
+    if (!resume) history.pop();
     bubble.classList.remove("typing");
     bubble.classList.add("error");
-    bubble.textContent = err.message || "Something went wrong.";
+    bubble.textContent = message;
+    savePending(null);
   } finally {
     setBusy(false);
     scrollToBottom();
   }
+}
+
+function resumePendingAsk() {
+  const pending = loadPending();
+  if (!pending || busy || !getLoginCode()) return;
+  const last = history[history.length - 1];
+  if (last?.role === "model") {
+    savePending(null);
+    return;
+  }
+  if (last?.role !== "user" || last.text !== pending.question) {
+    history.push({ role: "user", text: pending.question });
+    saveHistory();
+    addMessage("user", pending.question);
+  }
+  const lastRow = messagesEl.lastElementChild;
+  if (lastRow?.classList.contains("model") && (lastRow.querySelector(".typing") || lastRow.querySelector(".error"))) {
+    lastRow.remove();
+  }
+  ask(pending.question, pending);
 }
 
 form.addEventListener("submit", (e) => {
@@ -216,6 +366,7 @@ for (const btn of document.querySelectorAll(".suggestion")) {
 document.getElementById("clear-btn").addEventListener("click", () => {
   history = [];
   saveHistory();
+  savePending(null);
   for (const el of messagesEl.querySelectorAll(".msg")) el.remove();
   welcomeEl.hidden = false;
   input.focus();
@@ -245,7 +396,13 @@ async function showApp() {
     noticeEl.hidden = true;
   }
   input.focus();
+  resumePendingAsk();
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") resumePendingAsk();
+});
+window.addEventListener("pageshow", () => resumePendingAsk());
 
 // Prefer shared showGate name used by auth/nav logout
 window.showGate = showChatGate;

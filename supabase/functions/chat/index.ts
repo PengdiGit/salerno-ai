@@ -14,6 +14,9 @@ const MAX_MESSAGE_CHARS = 2000;
 /** Cap related wiki links in the prompt (not fetched — url_context is too slow). */
 const MAX_INFO_LINKS = 5;
 const ATTEMPT_TIMEOUT_MS = 12_000;
+const ASK_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 const INFO_LINK_RE = /^\s*I\s*-\s*[*<]?((?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#][^\s*>]*)?)[*>]?\s*$/gim;
 const IMAGE_RE = /^\s*IMG\s*-\s*([\w./-]+\.(?:png|jpe?g|gif|webp))\s*(?:-\s*(.+?))?\s*$/gim;
 
@@ -580,8 +583,51 @@ Deno.serve(async (req) => {
   const apiKeys = await getGeminiKeys();
   if (!apiKeys.length) return json(req, 500, { error: "Server is missing the Gemini API key" });
 
+  const pollId =
+    body && typeof body === "object" && typeof (body as { poll?: unknown }).poll === "string"
+      ? (body as { poll: string }).poll
+      : "";
+  if (pollId) {
+    if (!ASK_ID_RE.test(pollId)) return json(req, 400, { error: "Invalid question id." });
+    const { data, error } = await supabase
+      .from("ai_web_asks")
+      .select("status, answer, sources, error, updated_at")
+      .eq("id", pollId)
+      .eq("discord_user_id", discordUserId)
+      .maybeSingle();
+    if (error) {
+      console.error("poll error", error);
+      return json(req, 500, { error: "Could not check that answer." });
+    }
+    if (!data) return json(req, 404, { error: "That question is gone. Ask again." });
+    const stale = data.status === "running" && Date.now() - Date.parse(data.updated_at) > 180_000;
+    if (stale) {
+      await supabase.from("ai_web_asks").update({
+        status: "error",
+        error: "The answer stopped before it finished. Ask again.",
+        updated_at: new Date().toISOString(),
+      }).eq("id", pollId);
+      return json(req, 200, { status: "error", answer: data.answer, sources: data.sources, error: "The answer stopped before it finished. Ask again." });
+    }
+    return json(req, 200, { status: data.status, answer: data.answer, sources: data.sources, error: data.error });
+  }
+
   const messages = parseMessages(body);
   if (!messages) return json(req, 400, { error: "Expected { messages: [{ role, text }] } ending with a user message" });
+
+  const askId =
+    body && typeof body === "object" && typeof (body as { ask_id?: unknown }).ask_id === "string"
+      ? (body as { ask_id: string }).ask_id
+      : "";
+  if (!ASK_ID_RE.test(askId)) return json(req, 400, { error: "Missing question id." });
+
+  const { data: existingAsk } = await supabase
+    .from("ai_web_asks")
+    .select("id, status")
+    .eq("id", askId)
+    .eq("discord_user_id", discordUserId)
+    .maybeSingle();
+  if (existingAsk) return json(req, 200, { status: existingAsk.status, resume: true });
 
   const { data: allowed, error: rlError } = await supabase.rpc("ai_hit_rate_limit", {
     p_key: `web:${discordUserId}`,
@@ -595,147 +641,241 @@ Deno.serve(async (req) => {
     });
   }
 
-  const rows: KnowledgeRow[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error: kbError } = await supabase
-      .from("knowledge")
-      .select("id, category, title, content, updated_at")
-      .order("category")
-      .order("id")
-      .range(from, from + 999);
-    if (kbError) {
-      console.error("knowledge load error", kbError);
-      return json(req, 500, { error: "Could not load knowledge base" });
-    }
-    rows.push(...(data ?? []));
-    if ((data ?? []).length < 1000) break;
-  }
-
   const question = messages[messages.length - 1]!.text;
-  const relevant = selectRelevantKnowledge(rows, question);
-  const notes = personaNotes(rows);
-  const infoLinks = pickInfoLinks(relevant, question);
-  const contents = messages.map((m, i) => {
-    let text = m.text;
-    if (i === messages.length - 1 && infoLinks.length) {
-      text += `\n\n(Info pages that may help answer this, read them if relevant:\n${infoLinks.join("\n")})`;
-    }
-    return { role: m.role, parts: [{ text }] };
+  const { error: askInsertError } = await supabase.from("ai_web_asks").insert({
+    id: askId,
+    discord_user_id: discordUserId,
+    status: "running",
   });
-
-  // KB-only by default: url_context on CivWiki links was hanging for minutes.
-  const systemPrompt = buildSystemPrompt(relevant, notes);
-  const models = [GEMINI_MODEL, GEMINI_FALLBACK_MODEL];
-  const attempts: { model: string; tools: Record<string, unknown>[] }[] = [];
-  for (const m of models) {
-    if (USE_WEB_SEARCH) attempts.push({ model: m, tools: [{ google_search: {} }] });
-    attempts.push({ model: m, tools: [] });
+  if (askInsertError) {
+    const { data: raced } = await supabase
+      .from("ai_web_asks")
+      .select("id, status")
+      .eq("id", askId)
+      .eq("discord_user_id", discordUserId)
+      .maybeSingle();
+    if (raced) return json(req, 200, { status: raced.status, resume: true });
+    console.error("ask insert", askInsertError);
+    return json(req, 500, { error: "Could not start that question." });
   }
+  void supabase.from("ai_web_asks").delete().lt("created_at", new Date(Date.now() - 86_400_000).toISOString());
 
-  let geminiRes: Response | null = null;
-  outer: for (const apiKey of apiKeys) {
-    for (const attempt of attempts) {
-      try {
-        geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${attempt.model}:streamGenerateContent?alt=sse`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents,
-              ...(attempt.tools.length ? { tools: attempt.tools } : {}),
-              generationConfig: { temperature: 0.4, maxOutputTokens: 1024 },
-            }),
-            signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
-          },
-        );
-      } catch (err) {
-        console.error("gemini timeout/network", attempt.model, err);
-        geminiRes = null;
-        continue;
-      }
-      if (geminiRes.ok && geminiRes.body) break outer;
-      const errBody = await geminiRes.text();
-      console.error("gemini error", attempt.model, geminiRes.status, errBody);
-      if (geminiRes.status === 401 || geminiRes.status === 403) break;
-    }
-  }
-
-  if (!geminiRes?.ok || !geminiRes.body) {
-    const busy = geminiRes?.status === 429 || geminiRes?.status === 503;
-    return json(req, 502, {
-      error: busy ? "The AI is busy right now. Try again in a minute." : "The AI service had a problem. Try again in a moment.",
-    });
-  }
-  const geminiBody = geminiRes.body;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   const sources = new Map<string, string>();
+  const replay: string[] = [];
+  const listeners = new Set<(line: string | null) => void>();
 
-  // Analytics / debug log (web answers use the request message history, not this table).
+  const emit = (obj: unknown) => {
+    const line = JSON.stringify(obj) + "\n";
+    replay.push(line);
+    for (const listener of listeners) listener(line);
+  };
+  const finishStream = () => {
+    for (const listener of listeners) listener(null);
+    listeners.clear();
+  };
+  const touchAsk = () =>
+    supabase.from("ai_web_asks").update({ updated_at: new Date().toISOString() }).eq("id", askId);
+  const failAsk = async (message: string) => {
+    emit({ error: message });
+    await supabase.from("ai_web_asks").update({
+      status: "error",
+      error: message,
+      updated_at: new Date().toISOString(),
+    }).eq("id", askId);
+  };
+
+  // Return the stream immediately. Knowledge lookup and the model call stay alive
+  // through waitUntil even if the browser leaves while the answer is still thinking.
+  const generation = (async () => {
+    try {
+    const rows: KnowledgeRow[] = [];
+    for (let from = 0; ; from += 1000) {
+      await touchAsk();
+      const { data, error: kbError } = await supabase
+        .from("knowledge")
+        .select("id, category, title, content, updated_at")
+        .order("category")
+        .order("id")
+        .range(from, from + 999);
+      if (kbError) {
+        console.error("knowledge load error", kbError);
+        await failAsk("Could not load knowledge base");
+        finishStream();
+        return;
+      }
+      rows.push(...(data ?? []));
+      if ((data ?? []).length < 1000) break;
+    }
+
+    const relevant = selectRelevantKnowledge(rows, question);
+    const notes = personaNotes(rows);
+    const infoLinks = pickInfoLinks(relevant, question);
+    const contents = messages.map((m, i) => {
+      let text = m.text;
+      if (i === messages.length - 1 && infoLinks.length) {
+        text += `\n\n(Info pages that may help answer this, read them if relevant:\n${infoLinks.join("\n")})`;
+      }
+      return { role: m.role, parts: [{ text }] };
+    });
+
+    // KB-only by default: url_context on CivWiki links was hanging for minutes.
+    const systemPrompt = buildSystemPrompt(relevant, notes);
+    const models = [GEMINI_MODEL, GEMINI_FALLBACK_MODEL];
+    const attempts: { model: string; tools: Record<string, unknown>[] }[] = [];
+    for (const m of models) {
+      if (USE_WEB_SEARCH) attempts.push({ model: m, tools: [{ google_search: {} }] });
+      attempts.push({ model: m, tools: [] });
+    }
+
+    let geminiRes: Response | null = null;
+    outer: for (const apiKey of apiKeys) {
+      for (const attempt of attempts) {
+        await touchAsk();
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
+        try {
+          geminiRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${attempt.model}:streamGenerateContent?alt=sse`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                contents,
+                ...(attempt.tools.length ? { tools: attempt.tools } : {}),
+                generationConfig: { temperature: 0.4, maxOutputTokens: 1024 },
+              }),
+              signal: controller.signal,
+            },
+          );
+        } catch (err) {
+          console.error("gemini timeout/network", attempt.model, err);
+          geminiRes = null;
+          continue;
+        } finally {
+          clearTimeout(timer);
+        }
+        if (geminiRes.ok && geminiRes.body) break outer;
+        const errBody = await geminiRes.text();
+        console.error("gemini error", attempt.model, geminiRes.status, errBody);
+        if (geminiRes.status === 401 || geminiRes.status === 403) break;
+      }
+    }
+
+    if (!geminiRes?.ok || !geminiRes.body) {
+      const busy = geminiRes?.status === 429 || geminiRes?.status === 503;
+      const message = busy ? "The AI is busy right now. Try again in a minute." : "The AI service had a problem. Try again in a moment.";
+      await failAsk(message);
+      finishStream();
+      return;
+    }
+
+    const reader = geminiRes.body.getReader();
+    let buffer = "";
+    let answer = "";
+    let lastSave = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload) continue;
+          let chunk;
+          try {
+            chunk = JSON.parse(payload);
+          } catch {
+            continue;
+          }
+          const candidate = chunk.candidates?.[0];
+          for (const part of candidate?.content?.parts ?? []) {
+            if (typeof part.text === "string" && !part.thought) {
+              answer += part.text;
+              emit({ text: part.text });
+            }
+          }
+          for (const g of candidate?.groundingMetadata?.groundingChunks ?? []) {
+            if (g.web?.uri) sources.set(g.web.uri, g.web.title ?? g.web.uri);
+          }
+          for (const u of candidate?.urlContextMetadata?.urlMetadata ?? []) {
+            if (u.retrievedUrl && u.urlRetrievalStatus === "URL_RETRIEVAL_STATUS_SUCCESS") {
+              sources.set(u.retrievedUrl, u.retrievedUrl);
+            }
+          }
+        }
+        if (Date.now() - lastSave > 1000) {
+          lastSave = Date.now();
+          await supabase.from("ai_web_asks").update({
+            answer: answer.slice(0, 8000),
+            updated_at: new Date().toISOString(),
+          }).eq("id", askId);
+        }
+      }
+      if (!answer.trim()) throw new Error("No answer came back.");
+      await supabase.from("ai_chat_memory").insert({
+        discord_user_id: discordUserId,
+        role: "model",
+        text: answer.trim().slice(0, 4000),
+      });
+      const collected = collectAnswerSources(question, relevant, answer);
+      for (const [url, title] of sources) {
+        if (answer.includes(url) && !collected.some((s) => s.url === url) && collected.length < 5) collected.push({ url, title });
+      }
+      if (collected.length) emit({ sources: collected });
+      await supabase.from("ai_web_asks").update({
+        status: "done",
+        answer: answer.trim().slice(0, 8000),
+        sources: collected,
+        error: null,
+        updated_at: new Date().toISOString(),
+      }).eq("id", askId);
+    } catch (err) {
+      console.error("generation error", err);
+      const message = "The answer was cut off. Try again.";
+      emit({ error: message });
+      await supabase.from("ai_web_asks").update({
+        status: "error",
+        answer: answer.slice(0, 8000),
+        error: message,
+        updated_at: new Date().toISOString(),
+      }).eq("id", askId);
+    } finally {
+      finishStream();
+    }
+    } catch (err) {
+      console.error("ask failed", err);
+      await failAsk("The answer was cut off. Try again.");
+    } finally {
+      finishStream();
+    }
+  })();
+
+  EdgeRuntime.waitUntil(generation);
   void supabase.from("ai_chat_memory").insert([
     { discord_user_id: discordUserId, role: "user", text: question },
   ]);
 
   const stream = new ReadableStream({
-    async start(controller) {
-      const send = (obj: unknown) => controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
-      const reader = geminiBody.getReader();
-      let buffer = "";
-      let answer = "";
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-          for (const line of lines) {
-            if (!line.startsWith("data:")) continue;
-            const payload = line.slice(5).trim();
-            if (!payload) continue;
-            let chunk;
-            try {
-              chunk = JSON.parse(payload);
-            } catch {
-              continue;
-            }
-            const candidate = chunk.candidates?.[0];
-            for (const part of candidate?.content?.parts ?? []) {
-              if (typeof part.text === "string" && !part.thought) {
-                answer += part.text;
-                send({ text: part.text });
-              }
-            }
-            for (const g of candidate?.groundingMetadata?.groundingChunks ?? []) {
-              if (g.web?.uri) sources.set(g.web.uri, g.web.title ?? g.web.uri);
-            }
-            for (const u of candidate?.urlContextMetadata?.urlMetadata ?? []) {
-              if (u.retrievedUrl && u.urlRetrievalStatus === "URL_RETRIEVAL_STATUS_SUCCESS") {
-                sources.set(u.retrievedUrl, u.retrievedUrl);
-              }
-            }
-          }
+    start(controller) {
+      for (const line of replay) controller.enqueue(encoder.encode(line));
+      const listener = (line: string | null) => {
+        try {
+          if (line == null) controller.close();
+          else controller.enqueue(encoder.encode(line));
+        } catch {
+          listeners.delete(listener);
         }
-        if (answer.trim()) {
-          await supabase.from("ai_chat_memory").insert({
-            discord_user_id: discordUserId,
-            role: "model",
-            text: answer.trim().slice(0, 4000),
-          });
-        }
-        const collected = collectAnswerSources(question, relevant, answer);
-        for (const [url, title] of sources) {
-          if (answer.includes(url) && !collected.some((s) => s.url === url) && collected.length < 5) collected.push({ url, title });
-        }
-        if (collected.length) send({ sources: collected });
-      } catch (err) {
-        console.error("stream error", err);
-        send({ error: "The answer was cut off. Try again." });
-      } finally {
-        controller.close();
-      }
+      };
+      listeners.add(listener);
+    },
+    cancel() {
+      // The browser left. Generation keeps running through waitUntil.
     },
   });
 
