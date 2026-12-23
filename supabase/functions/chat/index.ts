@@ -204,7 +204,33 @@ function urlsInAnswer(text: string): string[] {
   return found;
 }
 
-/** Sources for a factual web answer. Banter gets none unless the answer itself linked a page. */
+const FACT_STOP = new Set(
+  "about after also been being between could did does doing done from have having into just like made make more most much only other over same should some such than that their them then there these they this those through under until very were what when where which while will with would your".split(" "),
+);
+
+function factsIn(text: string): string[] {
+  const lower = text.toLowerCase();
+  const facts = new Set<string>();
+  for (const match of lower.matchAll(/-?\d{2,5}(?:\s*[x×,]\s*-?\d{1,5})?/g)) facts.add(match[0].replace(/\s/g, ""));
+  for (const match of lower.matchAll(/(?:^|[^a-z0-9])(\/[a-z][\w-]{1,24})/g)) facts.add(match[1]!);
+  for (const word of lower.split(/[^a-z0-9]+/)) {
+    if (word.length >= 6 && !FACT_STOP.has(word)) facts.add(word);
+  }
+  return [...facts];
+}
+
+function answerCitesRow(answer: string, row: KnowledgeRow): boolean {
+  const link = primaryKnowledgeLink(row);
+  if (link && (answer.includes(link) || answer.toLowerCase().includes(link.replace(/^https?:\/\//i, "")))) return true;
+  return urlsInAnswer(row.content).some((url) => answer.includes(url));
+}
+
+function knowledgeUseScore(answer: string, row: KnowledgeRow): string[] {
+  const blob = `${row.title}\n${row.content}`.toLowerCase();
+  return factsIn(answer).filter((fact) => blob.includes(fact));
+}
+
+/** Sources the web answer actually used. Pages that were only loaded are left out. */
 function collectAnswerSources(question: string, knowledge: KnowledgeRow[], answer: string): Array<{ url: string; title: string }> {
   const factual = !isCasualBanter(question) && knowledge.length > 0;
   const out: Array<{ url: string; title: string }> = [];
@@ -218,16 +244,16 @@ function collectAnswerSources(question: string, knowledge: KnowledgeRow[], answe
     add(url, row?.title ?? url);
   }
   if (!factual) return out;
-  for (const row of knowledge) {
-    const link = primaryKnowledgeLink(row);
-    const title = row.title.replace(/^[^:]+:\s*/, "").trim();
-    if (!link) continue;
-    if (answerUrls.includes(link) || answer.includes(link) || (title.length >= 8 && answer.toLowerCase().includes(title.toLowerCase()))) {
-      add(link, row.title);
-    }
+  const ranked = knowledge
+    .map((row) => ({ row, hits: knowledgeUseScore(answer, row) }))
+    .sort((a, b) => b.hits.length - a.hits.length);
+  const covered = new Set<string>();
+  for (const { row, hits } of ranked) {
+    const fresh = hits.filter((fact) => !covered.has(fact));
+    if (!answerCitesRow(answer, row) && fresh.length < 3) continue;
+    add(primaryKnowledgeLink(row), row.title);
+    for (const fact of hits) covered.add(fact);
   }
-  if (out.length) return out;
-  for (const row of knowledge) add(primaryKnowledgeLink(row), row.title);
   return out;
 }
 
@@ -701,7 +727,7 @@ Deno.serve(async (req) => {
         }
         const collected = collectAnswerSources(question, relevant, answer);
         for (const [url, title] of sources) {
-          if (!collected.some((s) => s.url === url) && collected.length < 5) collected.push({ url, title });
+          if (answer.includes(url) && !collected.some((s) => s.url === url) && collected.length < 5) collected.push({ url, title });
         }
         if (collected.length) send({ sources: collected });
       } catch (err) {
