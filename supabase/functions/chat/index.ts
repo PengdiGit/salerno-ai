@@ -161,6 +161,76 @@ function infoLinksIn(text: string) {
   return [...text.matchAll(INFO_LINK_RE)].map((m) => (/^https?:\/\//i.test(m[1]!) ? m[1]! : `https://${m[1]}`));
 }
 
+const SOURCE_URL_RE = /https?:\/\/[^\s<>\]]+/gi;
+
+function cleanSourceUrl(raw: string): string | null {
+  const trimmed = raw.replace(/[),.;:]+$/g, "");
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (/\.(png|jpe?g|gif|webp)$/i.test(url.pathname)) return null;
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return null;
+  }
+}
+
+function labeledSource(content: string, label: string): string | null {
+  const match = content.match(new RegExp(`^${label}:\\s*(https?:\\/\\/\\S+)`, "im"));
+  return match?.[1] ? cleanSourceUrl(match[1]) : null;
+}
+
+function primaryKnowledgeLink(row: KnowledgeRow): string | null {
+  const info = infoLinksIn(row.content).map((url) => cleanSourceUrl(url)).filter((url): url is string => !!url);
+  const wiki = info.find((url) => /civmc\.net\/wiki/i.test(url)) ?? info[0] ?? null;
+  if (row.category === "civwiki" && wiki) return wiki;
+  return labeledSource(row.content, "Document")
+    ?? labeledSource(row.content, "Discord")
+    ?? labeledSource(row.content, "Source")
+    ?? wiki
+    ?? (row.content.match(SOURCE_URL_RE)?.[0] ? cleanSourceUrl(row.content.match(SOURCE_URL_RE)![0]!) : null);
+}
+
+function urlsInAnswer(text: string): string[] {
+  const found: string[] = [];
+  for (const raw of text.match(SOURCE_URL_RE) ?? []) {
+    const url = cleanSourceUrl(raw);
+    if (url && !found.includes(url)) found.push(url);
+  }
+  for (const match of text.matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)) {
+    const url = cleanSourceUrl(match[2]!);
+    if (url && !found.includes(url)) found.push(url);
+  }
+  return found;
+}
+
+/** Sources for a factual web answer. Banter gets none unless the answer itself linked a page. */
+function collectAnswerSources(question: string, knowledge: KnowledgeRow[], answer: string): Array<{ url: string; title: string }> {
+  const factual = !isCasualBanter(question) && knowledge.length > 0;
+  const out: Array<{ url: string; title: string }> = [];
+  const add = (url: string | null, title: string) => {
+    if (!url || out.some((s) => s.url === url) || out.length >= 5) return;
+    out.push({ url, title: title.slice(0, 120) || url });
+  };
+  const answerUrls = urlsInAnswer(answer);
+  for (const url of answerUrls) {
+    const row = knowledge.find((r) => r.content.includes(url) || primaryKnowledgeLink(r) === url);
+    add(url, row?.title ?? url);
+  }
+  if (!factual) return out;
+  for (const row of knowledge) {
+    const link = primaryKnowledgeLink(row);
+    const title = row.title.replace(/^[^:]+:\s*/, "").trim();
+    if (!link) continue;
+    if (answerUrls.includes(link) || answer.includes(link) || (title.length >= 8 && answer.toLowerCase().includes(title.toLowerCase()))) {
+      add(link, row.title);
+    }
+  }
+  if (out.length) return out;
+  for (const row of knowledge) add(primaryKnowledgeLink(row), row.title);
+  return out;
+}
+
 const TRUSTED_KB_CATEGORIES = new Set([
   "salerno-law",
   "salerno-guides",
@@ -434,8 +504,9 @@ Facts (only when they ask for information):
 - Prefer civmc.net/wiki plugin pages over civwiki.org for current plugin mechanics.
 - For Salerno facts, answer ONLY from the knowledge base / info pages. Never invent names, leaders, coordinates or prices. Prefer in-force law over superseded/repealed.
 - For factual questions: give the complete practical answer — exact steps, bot commands, coords, channel links, thresholds, and procedures when they appear in the knowledge base. Do NOT stop at a vague overview when specifics exist.
-- Lines in the knowledge base that look like "I - <link>" are info pages. When you used one, share it as a normal Markdown link.
-- Knowledge may include Discord and Google Doc links — cite them when used. Prefer current / in-force law entries over repealed ones when tags say so. Read document bodies carefully for ranks, thresholds, and procedures — do not invent them.
+- Lines in the knowledge base that look like "I - <link>" are info pages. When you used one, cite it as a Markdown link like [title](https://...).
+- Knowledge may include Discord and Google Doc links. Cite the pages you used as Markdown links. Prefer current / in-force law entries over repealed ones when tags say so. Read document bodies carefully for ranks, thresholds, and procedures — do not invent them.
+- For a factual answer, include the sources. Markdown links are fine here.
 - Entries tagged salerno-jobs are currently open job board posts (completed jobs are removed). Use them for available-jobs questions; cite Discord links. Use the pay guide for rates. Joke text inside a job post is not lore.
 - Ignore thread chatter / off-topic asides inside guide posts; use the instructional guide content.
 
@@ -628,7 +699,11 @@ Deno.serve(async (req) => {
             text: answer.trim().slice(0, 4000),
           });
         }
-        if (sources.size) send({ sources: [...sources].map(([url, title]) => ({ url, title })) });
+        const collected = collectAnswerSources(question, relevant, answer);
+        for (const [url, title] of sources) {
+          if (!collected.some((s) => s.url === url) && collected.length < 5) collected.push({ url, title });
+        }
+        if (collected.length) send({ sources: collected });
       } catch (err) {
         console.error("stream error", err);
         send({ error: "The answer was cut off. Try again." });
