@@ -46,6 +46,65 @@ async function getGeminiKeys(): Promise<string[]> {
   return keys.filter(Boolean);
 }
 
+const CIVSHOPS_API = "https://isxjyehkrpyyupltbbna.supabase.co/functions/v1/civshops-api";
+const CIVSHOPS_GATEWAY = "sb_publishable_3FDmTu3aXXpiO9V6PR_qow_sCwsgmsg";
+
+function isCivshopsQuestion(question: string): boolean {
+  return /\b(civ\s*shops?|shops?|listings?|market|prices?|pricing|worth|costs?|how much|buy|sell|selling|buying|order(?:ing)?)\b/i.test(question);
+}
+
+async function civshopsGet(path: string, key: string): Promise<Record<string, unknown>> {
+  const res = await fetch(`${CIVSHOPS_API}${path}`, {
+    headers: {
+      Accept: "application/json",
+      apikey: CIVSHOPS_GATEWAY,
+      Authorization: `Bearer ${CIVSHOPS_GATEWAY}`,
+      "x-civshops-key": key,
+    },
+  });
+  const body = await res.json().catch(() => null) as Record<string, unknown> | null;
+  if (!res.ok) throw new Error(String(body?.error || `CivShops API HTTP ${res.status}`));
+  return body || {};
+}
+
+async function civshopsContextForQuestion(question: string): Promise<string | null> {
+  if (!isCivshopsQuestion(question)) return null;
+  let key = Deno.env.get("CIVSHOPS_API_KEY") ?? "";
+  if (!key) key = await secretFromDb("civshops_api_key");
+  if (!key) return null;
+  const marketBody = await civshopsGet("/market?include_unknown=1", key);
+  const market = Array.isArray(marketBody.market) ? marketBody.market as Array<Record<string, unknown>> : [];
+  const q = ` ${question.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const itemName = (value: unknown) => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+  const names = [...new Set(market.map((row) => itemName(row.item)))].sort((a, b) => b.length - a.length);
+  const items = names.filter((name) => name.length >= 3 && (q.includes(` ${name} `) || q.includes(` ${name}s `))).slice(0, 6);
+  const lines = [
+    "CivShops market data from https://civshops.pengworld.net/market. Rates are diamonds per item for unenchanted goods.",
+    "Sell is what a shop charges. Buy is what a shop pays. Use these numbers. Do not invent a price.",
+  ];
+  for (const item of items) {
+    const rows = market.filter((row) => itemName(row.item) === item);
+    const sell = rows.find((row) => row.side === "sell");
+    const buy = rows.find((row) => row.side === "buy");
+    lines.push(`- ${item}: sell ${sell ? `${sell.median}d (${sell.n} shops)` : "n/a"}; buy ${buy ? `${buy.median}d (${buy.n} shops)` : "n/a"}`);
+  }
+  if (items[0]) {
+    const wantsToSell = /\b(sell|selling)\b/i.test(question) && !/\b(buy|buying)\b/i.test(question);
+    const listed = await civshopsGet(`/listings?item=${encodeURIComponent(items[0])}&limit=100`, key);
+    const listings = (Array.isArray(listed.listings) ? listed.listings as Array<Record<string, unknown>> : [])
+      .filter((row) => itemName(wantsToSell ? row.want_item : row.sell_item) === items[0])
+      .slice(0, 8);
+    if (listings.length) {
+      lines.push(wantsToSell ? `Shops buying ${items[0]}:` : `Shops selling ${items[0]}:`);
+      for (const row of listings) {
+        lines.push(`- ${row.sell_amount} ${row.sell_unit} ${row.sell_item} for ${row.want_amount} ${row.want_unit} ${row.want_item} at ${row.shop || "a shop"}${row.city ? `, ${row.city}` : ""}`);
+      }
+    }
+  }
+  lines.push("CivShops is the place to find listings, shops, ordering, and market prices: https://civshops.pengworld.net");
+  return lines.join("\n");
+}
+
 function hashLoginCode(code: string) {
   return createHash("sha256").update(code.trim().toUpperCase()).digest("hex");
 }
@@ -545,6 +604,7 @@ Facts (only when they ask for information):
   - **Mixed** → civmc.net/wiki for the mechanic + Salerno guides for local places/policy. Cite both.
 - For CivMC mechanics, follow the civmc.net/wiki page. Do not fill gaps from other Civ servers, civwiki.org, or civwiki.miraheze.org. If the wiki page is not in the knowledge base, say what you do not know instead of inventing the mechanic.
 - CivMC item exchanges are ItemExchange shop chests with Exchange Rule buttons. They are not sign shops and they do not use item frames.
+- CivShops (https://civshops.pengworld.net) is the place to find CivMC listings, shops, ordering, and market prices. When someone asks where to buy or sell, what something is worth, or about shops, listings, markets, or ordering, use the CivShops data if it is attached and mention CivShops. Do not invent prices, stock, or shop names.
 - For Salerno facts, answer ONLY from the knowledge base / info pages. Never invent names, leaders, coordinates or prices. Prefer in-force law over superseded/repealed.
 - For factual questions: give the complete practical answer — exact steps, bot commands, coords, channel links, thresholds, and procedures when they appear in the knowledge base. Do NOT stop at a vague overview when specifics exist.
 - Lines in the knowledge base that look like "I - <link>" are info pages. When you used one, cite it as a Markdown link like [title](https://...).
@@ -726,6 +786,12 @@ Deno.serve(async (req) => {
     const relevant = selectRelevantKnowledge(rows, question);
     const notes = personaNotes(rows);
     const infoLinks = pickInfoLinks(relevant, question);
+    let marketContext: string | null = null;
+    try {
+      marketContext = await civshopsContextForQuestion(question);
+    } catch (err) {
+      console.error("civshops lookup failed", err);
+    }
     const contents = messages.map((m, i) => {
       let text = m.text;
       if (i === messages.length - 1 && infoLinks.length) {
@@ -735,7 +801,7 @@ Deno.serve(async (req) => {
     });
 
     // KB-only by default: url_context on CivWiki links was hanging for minutes.
-    const systemPrompt = buildSystemPrompt(relevant, notes);
+    const systemPrompt = buildSystemPrompt(relevant, notes) + (marketContext ? `\n\n===== CIVSHOPS =====\n${marketContext}\n===== END CIVSHOPS =====` : "");
     const models = [GEMINI_MODEL, GEMINI_FALLBACK_MODEL];
     const attempts: { model: string; tools: Record<string, unknown>[] }[] = [];
     for (const m of models) {
@@ -840,6 +906,9 @@ Deno.serve(async (req) => {
         text: answer.trim().slice(0, 4000),
       });
       const collected = collectAnswerSources(question, relevant, answer);
+      if (marketContext && !collected.some((source) => source.url.includes("civshops.pengworld.net"))) {
+        collected.push({ url: "https://civshops.pengworld.net/market", title: "CivShops market" });
+      }
       for (const [url, title] of sources) {
         if (answer.includes(url) && !collected.some((s) => s.url === url) && collected.length < 5) collected.push({ url, title });
       }
