@@ -76,8 +76,17 @@ async function civshopsContextForQuestion(question: string): Promise<string | nu
   const market = Array.isArray(marketBody.market) ? marketBody.market as Array<Record<string, unknown>> : [];
   const q = ` ${question.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
   const itemName = (value: unknown) => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
-  const names = [...new Set(market.map((row) => itemName(row.item)))].sort((a, b) => b.length - a.length);
+  const names = [...new Set(market.map((row) => itemName(row.item)).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const known = new Set(names);
   const items = names.filter((name) => name.length >= 3 && (q.includes(` ${name} `) || q.includes(` ${name}s `))).slice(0, 6);
+  const covered = new Set(items.flatMap((name) => name.split(" ")));
+  for (const word of q.trim().split(/\s+/)) {
+    if (word.length < 3 || covered.has(word) || items.length >= 6) continue;
+    const alias = known.has(word) ? word : known.has(`${word} ingot`) ? `${word} ingot` : known.has(`${word} dust`) ? `${word} dust` : null;
+    if (!alias || items.includes(alias)) continue;
+    items.push(alias);
+    covered.add(word);
+  }
   const lines = [
     "CivShops market data from https://civshops.pengworld.net/market. Rates are diamonds per item for unenchanted goods.",
     "Sell is what a shop charges. Buy is what a shop pays. Use these numbers. Do not invent a price.",
@@ -100,6 +109,9 @@ async function civshopsContextForQuestion(question: string): Promise<string | nu
         lines.push(`- ${row.sell_amount} ${row.sell_unit} ${row.sell_item} for ${row.want_amount} ${row.want_unit} ${row.want_item} at ${row.shop || "a shop"}${row.city ? `, ${row.city}` : ""}`);
       }
     }
+  }
+  if (!items.length && /\b(price|prices|worth|cost|market|how much)\b/i.test(question)) {
+    lines.push("No specific item was named. Say that CivShops has the current market, and do not invent a number.");
   }
   lines.push("CivShops is the place to find listings, shops, ordering, and market prices: https://civshops.pengworld.net");
   return lines.join("\n");
