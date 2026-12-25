@@ -49,6 +49,79 @@ async function getGeminiKeys(): Promise<string[]> {
 const CIVSHOPS_API = "https://isxjyehkrpyyupltbbna.supabase.co/functions/v1/civshops-api";
 const CIVSHOPS_GATEWAY = "sb_publishable_3FDmTu3aXXpiO9V6PR_qow_sCwsgmsg";
 
+const MATCH_STOP = new Set(
+  "how much many is are was were the a an of for and or to buy sell selling buying price prices shop shops what where can you me my salerno please about does cost costs market listing listings current right now some any worth with from this that have has get got want need stack stacks item items".split(" "),
+);
+const FORM_RANK: Record<string, number> = { ingot: 0, dust: 1, log: 2, stem: 3 };
+
+function singular(word: string): string {
+  if (word === "wood") return "log";
+  if (word.endsWith("ies") && word.length > 4) return `${word.slice(0, -3)}y`;
+  if (word.endsWith("s") && !word.endsWith("ss") && word.length > 3) return word.slice(0, -1);
+  return word;
+}
+
+function matchMarketItems(question: string, itemNames: string[]): string[] {
+  const q = ` ${question.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const names = [...new Set(itemNames.map((name) => name.trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const hits: string[] = [];
+  for (const name of names) {
+    if (name.length < 3) continue;
+    const plural = name.endsWith("s") ? name : `${name}s`;
+    if (q.includes(` ${name} `) || q.includes(` ${plural} `)) hits.push(name);
+    if (hits.length >= 6) return hits;
+  }
+  const covered = new Set(hits.flatMap((name) => name.split(" ")));
+  const words = q.trim().split(/\s+/).filter((word) => word && !MATCH_STOP.has(word) && !/^\d+(?:\.\d+)?$/.test(word)).map(singular);
+  const resolve = (phrase: string[]): string | null => {
+    const joined = phrase.join(" ");
+    if (names.includes(joined)) return joined;
+    const completed = names
+      .map((name) => {
+        const tokens = name.split(" ");
+        if (!phrase.every((word) => tokens.includes(word))) return null;
+        const extra = tokens.filter((token) => !phrase.includes(token));
+        if (!extra.length || extra.some((token) => FORM_RANK[token] == null)) return null;
+        return { name, score: Math.min(...extra.map((token) => FORM_RANK[token]!)) };
+      })
+      .filter((row): row is { name: string; score: number } => !!row)
+      .sort((a, b) => a.score - b.score || a.name.length - b.name.length);
+    if (completed.length === 1) return completed[0]!.name;
+    if (completed.length > 1 && completed[0]!.score < completed[1]!.score) return completed[0]!.name;
+    if (phrase.length === 1) {
+      const contained = names.filter((name) => name.split(" ").includes(phrase[0]!));
+      if (contained.length === 1) return contained[0]!;
+    }
+    return null;
+  };
+  for (let size = 3; size >= 1; size--) {
+    for (let i = 0; i <= words.length - size; i++) {
+      const phrase = words.slice(i, i + size);
+      if (phrase.some((word) => word.length < 3 || covered.has(word))) continue;
+      const hit = resolve(phrase);
+      if (!hit || hits.includes(hit)) continue;
+      hits.push(hit);
+      for (const word of hit.split(" ")) covered.add(word);
+      for (const word of phrase) covered.add(word);
+      if (hits.length >= 6) return hits;
+    }
+  }
+  return hits;
+}
+
+function quantityForItem(question: string, item: string): number | null {
+  const words = question.toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim().split(/\s+/);
+  const itemWords = new Set(item.split(" "));
+  for (let i = 0; i < words.length; i++) {
+    if (!/^\d+(?:\.\d+)?$/.test(words[i]!)) continue;
+    const next = words[i + 1] === "x" ? words[i + 2] : words[i + 1];
+    if (!next) continue;
+    const spoken = singular(next);
+    if (itemWords.has(next) || itemWords.has(spoken) || item.startsWith(`${spoken} `)) return Number(words[i]);
+  }
+  return null;
+}
+
 function isCivshopsQuestion(question: string): boolean {
   return /\b(civ\s*shops?|shops?|listings?|market|prices?|pricing|worth|costs?|how much|buy|sell|selling|buying|order(?:ing)?)\b/i.test(question);
 }
@@ -77,16 +150,7 @@ async function civshopsContextForQuestion(question: string): Promise<string | nu
   const q = ` ${question.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
   const itemName = (value: unknown) => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
   const names = [...new Set(market.map((row) => itemName(row.item)).filter(Boolean))].sort((a, b) => b.length - a.length);
-  const known = new Set(names);
-  const items = names.filter((name) => name.length >= 3 && (q.includes(` ${name} `) || q.includes(` ${name}s `))).slice(0, 6);
-  const covered = new Set(items.flatMap((name) => name.split(" ")));
-  for (const word of q.trim().split(/\s+/)) {
-    if (word.length < 3 || covered.has(word) || items.length >= 6) continue;
-    const alias = known.has(word) ? word : known.has(`${word} ingot`) ? `${word} ingot` : known.has(`${word} dust`) ? `${word} dust` : null;
-    if (!alias || items.includes(alias)) continue;
-    items.push(alias);
-    covered.add(word);
-  }
+  const items = matchMarketItems(question, names);
   const lines = [
     "CivShops market data from https://civshops.pengworld.net/market. Rates are diamonds per item for unenchanted goods.",
     "Sell is what a shop charges. Buy is what a shop pays. Use these numbers. Do not invent a price.",
@@ -96,6 +160,11 @@ async function civshopsContextForQuestion(question: string): Promise<string | nu
     const sell = rows.find((row) => row.side === "sell");
     const buy = rows.find((row) => row.side === "buy");
     lines.push(`- ${item}: sell ${sell ? `${sell.median}d (${sell.n} shops)` : "n/a"}; buy ${buy ? `${buy.median}d (${buy.n} shops)` : "n/a"}`);
+    const qty = quantityForItem(question, item);
+    const median = Number((sell ?? buy)?.median);
+    if (qty && Number.isFinite(median) && median > 0) {
+      lines.push(`  ${qty} ${item} is about ${(qty * median).toFixed(4)}d at the ${sell ? "sell" : "buy"} median.`);
+    }
   }
   if (items[0]) {
     const wantsToSell = /\b(sell|selling)\b/i.test(question) && !/\b(buy|buying)\b/i.test(question);
@@ -110,7 +179,9 @@ async function civshopsContextForQuestion(question: string): Promise<string | nu
       }
     }
   }
-  if (!items.length && /\b(price|prices|worth|cost|market|how much)\b/i.test(question)) {
+  if (!items.length && /\bdiamonds?\b/i.test(question) && /\b(price|prices|worth|cost|how much)\b/i.test(question)) {
+    lines.push("Loose diamonds are the currency. 1 diamond is worth 1 diamond. Do not price a diamond tool or piece of armor as a loose diamond.");
+  } else if (!items.length && /\b(price|prices|worth|cost|market|how much)\b/i.test(question)) {
     lines.push("No specific item was named. Say that CivShops has the current market, and do not invent a number.");
   }
   lines.push("CivShops is the place to find listings, shops, ordering, and market prices: https://civshops.pengworld.net");
