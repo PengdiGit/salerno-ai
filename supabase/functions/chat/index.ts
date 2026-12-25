@@ -108,13 +108,17 @@ const STOP_WORDS = new Set(
 const SHORT_KEEP = new Set(["xp", "nl", "rb", "fm", "ep", "ja", "cs", "ci", "ott"]);
 
 function words(text: string) {
-  return new Set(
+  const found = new Set(
     text
       .toLowerCase()
       .replace(/https?:\/\/\S+/g, " ")
       .split(/[^a-z0-9]+/)
       .filter((w) => (w.length > 2 || SHORT_KEEP.has(w)) && !STOP_WORDS.has(w)),
   );
+  for (const w of [...found]) {
+    if (w.endsWith("s") && w.length > 4) found.add(w.slice(0, -1));
+  }
+  return found;
 }
 
 function expandQueryWords(q: Set<string>): Set<string> {
@@ -322,8 +326,15 @@ function ensureSalernoCoverage(
   return out;
 }
 
+function dropSecondaryWikiLinks(answer: string, trim = true): string {
+  const cleaned = answer
+    .replace(/\[([^\]]+)\]\(https?:\/\/(?:www\.)?(?:civwiki\.org|civwiki\.miraheze\.org|civmc\.miraheze\.org)[^)]*\)/gi, "$1")
+    .replace(/https?:\/\/(?:www\.)?(?:civwiki\.org|civwiki\.miraheze\.org|civmc\.miraheze\.org)\S*/gi, "");
+  return trim ? cleaned.replace(/[ \t]{2,}/g, " ").replace(/[ \t]+\n/g, "\n").trim() : cleaned;
+}
+
 function isGeneralCivMechanicsQuestion(question: string): boolean {
-  return /\b(compact|compactor|crate|crates|factory|factories|factorymod|pearl(?:ing)?|exile\s*pearl|prison\s*pearl|snitch(?:es)?|juke\s*alert|nether|namelayer|name\s*layer|citadel|reinforc\w*|bastion(?:s)?|orebfusc|item\s*exchange|realistic\s*biomes?|hidden\s*ore|heliodor|brewery|civ\s*mechanics?|xp|exp|experience|cauldron|\/fm|\/ctr|\/ctf|\/rb|\/nl)\b/i.test(
+  return /\b(compact(?:ing|ed|or)?|crates?|factory|factories|factorymod|pearl(?:ing|ed)?|exile\s*pearls?|prison\s*pearls?|snitch(?:es)?|juke\s*alert|nether|namelayer|name\s*layer|citadel|reinforc\w*|bastions?|orebfusc|item\s*exchanges?|itemexchange|shops?|realistic\s*biomes?|hidden\s*ore|heliodor|brewery|elevators?|rail\s*switch|chunk\s*limits?|finale|bleeze|civ\s*mechanics?|xp|exp|experience|cauldron|\/fm|\/ctr|\/ctf|\/rb|\/nl|\/iecreate|\/iec)\b/i.test(
     question,
   );
 }
@@ -335,7 +346,7 @@ function pickInfoLinks(rows: KnowledgeRow[], question: string): string[] {
   const preferWiki = isGeneralCivMechanicsQuestion(question) && !isSalernoSpecificQuestion(question);
   const scored = rows
     .map((row) => {
-      const links = infoLinksIn(row.content);
+      const links = infoLinksIn(row.content).filter((link) => !preferWiki || !/(?:civwiki\.org|civwiki\.miraheze\.org|civmc\.miraheze\.org)/i.test(link));
       if (!links.length) return null;
       const titleWords = words(row.title);
       const bodyWords = words(row.content);
@@ -346,7 +357,7 @@ function pickInfoLinks(rows: KnowledgeRow[], question: string): string[] {
       }
       if (preferWiki && row.category === "civwiki") score += 20;
       if (preferWiki && /civmc\.net\/wiki/i.test(links.join(" "))) score += 15;
-      if (preferWiki && /civwiki\.org/i.test(links.join(" "))) score += 3;
+      // civwiki.org and miraheze are not the CivMC mechanics source.
       return score > 0 ? { links, score } : null;
     })
     .filter((r): r is { links: string[]; score: number } => !!r)
@@ -435,6 +446,8 @@ function selectRelevantKnowledge(rows: KnowledgeRow[], question: string, maxChar
         }
       }
       if (civAsk && row.category === "civwiki" && overlap > 0) score += 50;
+      if (civAsk && overlap > 0 && /civmc\.net\/wiki/i.test(bodySlice)) score += 12;
+      if (civAsk && overlap > 0 && /Official CivMC wiki page/i.test(row.content)) score += 40;
       if (civAsk && row.category === "salerno-guides") {
         if (overlap >= 2) score += 36;
         if (overlap >= 4) score += 20;
@@ -527,10 +540,11 @@ Trust & rumors (important):
 Facts (only when they ask for information):
 - **Completeness (default for EVERY factual how-to / what-is / where):** give a full practical answer from the knowledge base — concrete steps, commands, which plugin/system/factory, numbers/thresholds, and Salerno-local places/coords when the KB has them. Never a vague one-liner or “see the wiki” brush-off when specifics exist. If the KB is thin, say the useful bits you do have, cite the best wiki/guide link, and say what’s missing instead of inventing.
 - Source pick:
-  - **CivMC mechanics** → lead with civmc.net/wiki (and matching KB entries). Also include Salerno guide details when present (public factories, exchanges, Brunsvik landmarks, nation tips).
+  - **CivMC mechanics** → the first and primary source is civmc.net/wiki. Use the official wiki page in the knowledge base before any Salerno guide, summary, or your own memory. Also include Salerno guide details when present (public factories, exchanges, Brunsvik landmarks, nation tips).
   - **Salerno-only** (joining, contributions, ranks, housing, jobs, laws) → Salerno guides + in-force law. Cite ${NEW_PLAYER_GUIDE_LINK} and law links when relevant.
-  - **Mixed** → wiki for the mechanic + Salerno guides for local places/policy. Cite both.
-- Prefer civmc.net/wiki plugin pages over civwiki.org for current plugin mechanics.
+  - **Mixed** → civmc.net/wiki for the mechanic + Salerno guides for local places/policy. Cite both.
+- For CivMC mechanics, follow the civmc.net/wiki page. Do not fill gaps from other Civ servers, civwiki.org, or civwiki.miraheze.org. If the wiki page is not in the knowledge base, say what you do not know instead of inventing the mechanic.
+- CivMC item exchanges are ItemExchange shop chests with Exchange Rule buttons. They are not sign shops and they do not use item frames.
 - For Salerno facts, answer ONLY from the knowledge base / info pages. Never invent names, leaders, coordinates or prices. Prefer in-force law over superseded/repealed.
 - For factual questions: give the complete practical answer — exact steps, bot commands, coords, channel links, thresholds, and procedures when they appear in the knowledge base. Do NOT stop at a vague overview when specifics exist.
 - Lines in the knowledge base that look like "I - <link>" are info pages. When you used one, cite it as a Markdown link like [title](https://...).
@@ -796,8 +810,9 @@ Deno.serve(async (req) => {
           const candidate = chunk.candidates?.[0];
           for (const part of candidate?.content?.parts ?? []) {
             if (typeof part.text === "string" && !part.thought) {
-              answer += part.text;
-              emit({ text: part.text });
+              const text = dropSecondaryWikiLinks(part.text, false);
+              answer += text;
+              if (text) emit({ text });
             }
           }
           for (const g of candidate?.groundingMetadata?.groundingChunks ?? []) {
@@ -818,6 +833,7 @@ Deno.serve(async (req) => {
         }
       }
       if (!answer.trim()) throw new Error("No answer came back.");
+      answer = dropSecondaryWikiLinks(answer);
       await supabase.from("ai_chat_memory").insert({
         discord_user_id: discordUserId,
         role: "model",
